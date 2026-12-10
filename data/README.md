@@ -23,11 +23,14 @@ Both are available from PhysioNet. Access requires a PhysioNet account, completi
 
 ### Expected file layout
 
-`01_mimic_primary_analysis.ipynb` expects one folder per phenotype, each containing these pickled DataFrames, all keyed on `stay_id`:
+`main/care_phenotypes_mimic.ipynb` expects one folder per phenotype, each containing these pickled DataFrames, all keyed on `stay_id`:
 
 ```
 <phenotype_folder>/
-├── cohort.pkl          # stay_id, hospital_expire_flag, admission_age, los_icu, race
+├── cohort.pkl          # stay_id, hospital_expire_flag, admission_age, gender, los_icu, race, first_careunit,
+│                       #   insurance, language, admission_location, anchor_year_group, height, weight
+├── cohort_v2.pkl       # cohort.pkl restricted to MIMIC-IV v3.1 stays, plus subject_id, hadm_id, intime,
+│                       #   outtime, admittime, dischtime, deathtime (used when present)
 ├── sofa.pkl            # SOFA total + six organ-system subscores
 ├── vitals.pkl          # heart rate, MBP, temperature, respiratory rate (min/max/mean)
 ├── lab.pkl             # hematocrit, WBC, creatinine, BUN, sodium, albumin,
@@ -37,7 +40,7 @@ Both are available from PhysioNet. Access requires a PhysioNet account, completi
 └── comorbidities.pkl   # optional
 ```
 
-`proxy.pkl` holds the care phenotype at patient-day level; `average_item_interval` is averaged per patient in the notebook to assign care-quality quartiles.
+`proxy.pkl` holds the care phenotype at patient-day level (`day` starts at 1). `average_item_interval` = 24 / `item_volume`, i.e. the inverse of the number of documented care events that day; it is averaged per patient over the exposure window (`EXPOSURE_WINDOW`) to assign care-frequency quartiles. Data files are expected in `data/care_phenotypes_data/<phenotype>/`.
 
 ### Predictors (37)
 
@@ -65,15 +68,15 @@ Composite scoring totals are excluded to preserve granularity. **SOFA total, car
 
 ### Expected file layout
 
-`02_eicu_validation.ipynb` expects one combined CSV per phenotype:
+`main/eicu_validation.ipynb` expects one combined CSV per phenotype:
 
 ```
 <data_folder>/
-├── glucose_combined.csv
-└── pain_combined.csv
+├── feats_glucose.csv
+└── feats_pain.csv
 ```
 
-Each requires `patientunitstayid`, `hospitaldischargestatus`, `average_item_interval`, `apache_iva`, `ethnicity`, and the 20 `aps_*` columns.
+Each requires `patientunitstayid`, `uniquepid`, `hospitalid`, `hospital_expire_flag` (0/1, derived from `hospitaldischargestatus`), `average_item_interval` (minutes), `apache_iva`, `ethnicity`, `age_years`, `gender`, and the 20 `aps_*` columns. `uniquepid` is used to keep one stay per patient and `hospitalid` for the optional hospital split.
 
 ### Predictors (20)
 
@@ -81,4 +84,4 @@ The APACHE IVa Acute Physiology Score components: `aps_heartrate`, `aps_meanbp`,
 
 These are day-one admission physiology by the definition of the APACHE IVa score, matching the first-24-hour design used in MIMIC-IV. Treatment-related columns (intubated, ventilated, dialysis, medications) are excluded so that no care-intensity variable enters the model as a predictor. Each database uses its own validated physiology set rather than a shared feature list, so the validation tests the transportability of the design rather than of one feature construction.
 
-**Outcome.** `hospitaldischargestatus`.
+**Outcome.** In-hospital death, `hospital_expire_flag`, derived from `hospitaldischargestatus`.
