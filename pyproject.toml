@@ -1,0 +1,61 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "phenotypes-of-care"
+version = "0.2.0"
+description = "Fairness audits of ICU mortality models by care process phenotype in MIMIC-IV and eICU-CRD."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [
+    { name = "Raffaele Giancotti", email = "rafgiancotti@mit.edu" },
+    { name = "Nachanon Upariputtanggoon" },
+    { name = "MIT Critical Data contributors" },
+]
+keywords = [
+    "clinical-prediction-models",
+    "care-process-phenotypes",
+    "algorithmic-fairness",
+    "intensive-care",
+    "mimic-iv",
+    "eicu-crd",
+]
+dependencies = [
+    "numpy>=1.21",
+    "pandas>=1.4",
+    "scipy>=1.7",
+    "scikit-learn>=1.0",
+    "matplotlib>=3.5",
+]
+
+[project.optional-dependencies]
+modeling = [
+    "xgboost>=2.1",
+    "statsmodels>=0.13",
+    "openpyxl>=3.0",
+]
+notebooks = [
+    "jupyter>=1.0",
+    "ipykernel>=6.0",
+]
+dev = [
+    "pytest>=7.4",
+    "ruff>=0.5",
+    "pillow>=10.0",
+]
+
+[project.urls]
+Repository = "https://github.com/jhn-nt/phenotypes_of_care"
+
+[tool.setuptools.packages.find]
+include = ["scripts*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"

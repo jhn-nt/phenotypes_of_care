@@ -1,0 +1,121 @@
+cff-version: 1.2.0
+message: "If you use this software or adapt these care-process phenotype audits, please cite the manuscript below."
+title: phenotypes_of_care
+abstract: >-
+  Analysis code, shared statistical audit utilities, and publication-grade
+  plotting routines for evaluating ICU mortality prediction models across
+  care-process phenotypes and demographic subgroups in MIMIC-IV and eICU-CRD,
+  accounting for repeat stays, calendar-era drift, hospital clustering,
+  held-out calibration, and TOST equivalence testing.
+type: software
+license: MIT
+repository-code: "https://github.com/jhn-nt/phenotypes_of_care"
+keywords:
+  - clinical prediction models
+  - care process phenotypes
+  - algorithmic fairness
+  - intensive care units
+  - nursing care
+  - data quality
+  - reproducibility
+authors:
+  - family-names: Giancotti
+    given-names: Raffaele
+    orcid: "https://orcid.org/0009-0000-3906-9214"
+    email: rafgiancotti@mit.edu
+    affiliation: "MIT Critical Data, Massachusetts Institute of Technology, Cambridge, MA, USA"
+  - family-names: Upariputtanggoon
+    given-names: Nachanon
+    orcid: "https://orcid.org/0009-0006-2429-4244"
+    affiliation: "Faculty of Medicine, Ramathibodi Hospital, Mahidol University, Bangkok, Thailand"
+  - family-names: "Al Attrach"
+    given-names: Rafi
+    orcid: "https://orcid.org/0009-0005-0479-7437"
+    affiliation: "MIT Critical Data, Massachusetts Institute of Technology, Cambridge, MA, USA"
+  - family-names: "AL-Louzi"
+    given-names: "Rawad M."
+    orcid: "https://orcid.org/0009-0000-1833-6993"
+    affiliation: "Faculty of Medicine, Al-Balqa' Applied University, Al-Salt, Jordan"
+  - family-names: Angelotti
+    given-names: Giovanni
+    orcid: "https://orcid.org/0000-0003-3264-2721"
+    affiliation: "Dalle Molle Institute for Artificial Intelligence, USI-SUPSI, Lugano, Switzerland"
+  - family-names: Cajas
+    given-names: "Sebastián A."
+    orcid: "https://orcid.org/0000-0003-0579-6178"
+    affiliation: "MIT Critical Data, Massachusetts Institute of Technology, Cambridge, MA, USA"
+  - family-names: Chaisutyakorn
+    given-names: Krittaphas
+    orcid: "https://orcid.org/0009-0006-7395-6830"
+    affiliation: "Harvard T.H. Chan School of Public Health, Boston, MA, USA"
+  - family-names: Ellen
+    given-names: "Jacob G."
+    orcid: "https://orcid.org/0000-0001-5716-1444"
+    affiliation: "Harvard Medical School, Boston, MA, USA"
+  - family-names: Hernandez-Boussard
+    given-names: Tina
+    orcid: "https://orcid.org/0000-0001-6553-3455"
+    affiliation: "Stanford University School of Medicine, Stanford, CA, USA"
+  - family-names: Kleinlein
+    given-names: Ricardo
+    orcid: "https://orcid.org/0000-0002-7313-7601"
+    affiliation: "Brigham and Women's Hospital, Harvard Medical School, Boston, MA, USA"
+  - family-names: Lorenzi
+    given-names: "Lucia M."
+    orcid: "https://orcid.org/0009-0008-0684-5705"
+    affiliation: "University of Victoria, Victoria, BC, Canada"
+  - family-names: Nanyonjo
+    given-names: Josephine
+    orcid: "https://orcid.org/0009-0004-4547-3319"
+    affiliation: "University of British Columbia, Kelowna, BC, Canada"
+  - family-names: Celi
+    given-names: "Leo A."
+    orcid: "https://orcid.org/0000-0001-6712-6626"
+    affiliation: "MIT Critical Data, Massachusetts Institute of Technology, Cambridge, MA, USA"
+preferred-citation:
+  type: article
+  title: >-
+    Fairness audits of ICU mortality models by care process phenotype are
+    confounded by repeat stays, calendar time and hospital
+  year: 2026
+  notes: "Manuscript prepared for submission (MIT Critical Data)."
+  authors:
+    - family-names: Giancotti
+      given-names: Raffaele
+      orcid: "https://orcid.org/0009-0000-3906-9214"
+    - family-names: Upariputtanggoon
+      given-names: Nachanon
+      orcid: "https://orcid.org/0009-0006-2429-4244"
+    - family-names: "Al Attrach"
+      given-names: Rafi
+      orcid: "https://orcid.org/0009-0005-0479-7437"
+    - family-names: "AL-Louzi"
+      given-names: "Rawad M."
+      orcid: "https://orcid.org/0009-0000-1833-6993"
+    - family-names: Angelotti
+      given-names: Giovanni
+      orcid: "https://orcid.org/0000-0003-3264-2721"
+    - family-names: Cajas
+      given-names: "Sebastián A."
+      orcid: "https://orcid.org/0000-0003-0579-6178"
+    - family-names: Chaisutyakorn
+      given-names: Krittaphas
+      orcid: "https://orcid.org/0009-0006-7395-6830"
+    - family-names: Ellen
+      given-names: "Jacob G."
+      orcid: "https://orcid.org/0000-0001-5716-1444"
+    - family-names: Hernandez-Boussard
+      given-names: Tina
+      orcid: "https://orcid.org/0000-0001-6553-3455"
+    - family-names: Kleinlein
+      given-names: Ricardo
+      orcid: "https://orcid.org/0000-0002-7313-7601"
+    - family-names: Lorenzi
+      given-names: "Lucia M."
+      orcid: "https://orcid.org/0009-0008-0684-5705"
+    - family-names: Nanyonjo
+      given-names: Josephine
+      orcid: "https://orcid.org/0009-0004-4547-3319"
+    - family-names: Celi
+      given-names: "Leo A."
+      orcid: "https://orcid.org/0000-0001-6712-6626"
