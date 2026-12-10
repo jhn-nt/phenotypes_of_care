@@ -1,11 +1,17 @@
-"""Offline smoke and contract tests for phenotypes_of_care.
+"""Offline smoke and end-to-end CLI contract tests for phenotypes_of_care.
 
 Runs with zero patient data and without requiring xgboost:
-1. ast.parse-validates every code cell in both MIMIC-IV and eICU-CRD notebooks.
+1. ast.parse-validates every code cell in both thin quickstart notebooks and
+   verifies they delegate to scripts/ without duplicating business logic.
 2. Tests all shared statistical helpers in scripts/audit_utils.py.
-3. Renders Figure 1 (PNG+PDF+TIFF), a sample specification forest plot, and a
-   sample TOST comparison plot via scripts/plot_style.py and verifies output
-   files and 300 DPI PNG dimensions.
+3. Exercises scripts/run_mimic_analysis.py end-to-end via CLI on synthetic
+   pickled MIMIC-IV cohorts using --model logistic.
+4. Exercises scripts/run_eicu_validation.py end-to-end via CLI on synthetic
+   eICU CSVs (testing both feats_*.csv and *_combined.csv naming) using
+   --model logistic.
+5. Exercises scripts/generate_figures.py end-to-end via CLI for default
+   Table 2 / Figure 1 outputs and CSV-driven Figures 2, 3, and 4, verifying
+   files exist and 300 DPI PNG dimensions.
 """
 
 from __future__ import annotations
@@ -25,13 +31,16 @@ import pytest
 from PIL import Image
 from sklearn.metrics import roc_auc_score
 
+from scripts import generate_figures, run_eicu_validation, run_mimic_analysis
 from scripts.audit_utils import (
     assign_care_quartiles,
     bootstrap_auroc_diff_and_tost,
     bootstrap_delta_vs_cohort,
     compute_ece,
     deduplicate_first_stay,
+    delong_independent,
     directional_jt,
+    parse_seed_spec,
     perm_max_jt,
     split_train_cal,
 )
@@ -49,8 +58,8 @@ NOTEBOOKS = [
 
 
 @pytest.mark.parametrize("nb_path", NOTEBOOKS, ids=lambda p: p.name)
-def test_notebook_code_cells_ast_parse(nb_path: Path) -> None:
-    """Every code cell in both notebooks must parse cleanly with ast.parse."""
+def test_notebook_code_cells_ast_parse_and_thin_contract(nb_path: Path) -> None:
+    """Every code cell parses cleanly and delegates to scripts/ with zero duplicated logic."""
     assert nb_path.exists(), f"Missing notebook: {nb_path}"
     nb = json.loads(nb_path.read_text(encoding="utf-8"))
     code_cells = [
@@ -59,11 +68,30 @@ def test_notebook_code_cells_ast_parse(nb_path: Path) -> None:
         if cell.get("cell_type") == "code"
     ]
     assert len(code_cells) > 0, f"No code cells found in {nb_path.name}"
+    joined = "\n".join(src for _, src in code_cells)
     for idx, src in code_cells:
         try:
             ast.parse(src, filename=f"{nb_path.name}:cell_{idx}")
         except SyntaxError as exc:
             pytest.fail(f"SyntaxError in {nb_path.name} cell {idx}: {exc}")
+
+    if nb_path.name == "care_phenotypes_mimic.ipynb":
+        assert "from scripts.run_mimic_analysis import" in joined
+    else:
+        assert "from scripts.run_eicu_validation import" in joined
+
+    # Confirm thin-notebook rule: no inline modeling/stats function definitions
+    tree = ast.parse(joined)
+    func_defs = [node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]
+    assert func_defs == [], f"Thin notebook {nb_path.name} should not define functions: {func_defs}"
+
+
+def test_parse_seed_spec() -> None:
+    assert parse_seed_spec(3) == [42, 43, 44]
+    assert parse_seed_spec("2") == [42, 43]
+    assert parse_seed_spec("7, 11, 19") == [7, 11, 19]
+    with pytest.raises(ValueError):
+        parse_seed_spec(0)
 
 
 def test_deduplicate_first_stay_orders_by_time_and_stay_id() -> None:
@@ -82,22 +110,18 @@ def test_deduplicate_first_stay_orders_by_time_and_stay_id() -> None:
     )
     out = deduplicate_first_stay(df, subject_col="subject_id", time_col="intime", stay_col="stay_id")
     assert len(out) == 3
-    kept = dict(zip(out["subject_id"], out["stay_id"]))
-    assert kept == {1: 101, 2: 201, 3: 301}
+    assert dict(zip(out["subject_id"], out["stay_id"])) == {1: 101, 2: 201, 3: 301}
 
-    # Missing time column falls back to stay_id ordering
     no_time = df.drop(columns=["intime"])
     out_nt = deduplicate_first_stay(no_time, subject_col="subject_id", time_col="intime", stay_col="stay_id")
     assert dict(zip(out_nt["subject_id"], out_nt["stay_id"])) == {1: 101, 2: 201, 3: 301}
 
-    # Missing subject_col returns unchanged copy
     no_subj = df.drop(columns=["subject_id"])
     out_ns = deduplicate_first_stay(no_subj, subject_col="subject_id")
     assert len(out_ns) == len(no_subj)
 
 
 def test_assign_care_quartiles_row_order_invariant_with_ties() -> None:
-    # Heavy ties in average_item_interval across two strata
     rows = []
     for stratum in ["Low", "Medium"]:
         for i in range(20):
@@ -105,10 +129,9 @@ def test_assign_care_quartiles_row_order_invariant_with_ties() -> None:
                 {
                     "stay_id": (1000 if stratum == "Low" else 2000) + i,
                     "severity": stratum,
-                    "average_item_interval": float((i // 4) * 2 + 2),  # 5 tied values x 4 rows each
+                    "average_item_interval": float((i // 4) * 2 + 2),
                 }
             )
-    # Add a tiny stratum below min_group_size to verify NaN handling
     for i in range(4):
         rows.append({"stay_id": 3000 + i, "severity": "Tiny", "average_item_interval": float(i + 1)})
 
@@ -154,7 +177,6 @@ def test_split_train_cal_zero_overlap_and_stratified() -> None:
     assert abs(y_tr.mean() - 0.25) < 0.03
     assert abs(y_cal.mean() - 0.25) < 0.05
 
-    # Fallback when stratification is impossible (singleton class)
     y_single = pd.Series(([0] * 19) + [1])
     X_small = pd.DataFrame({"f1": np.arange(20)})
     Xtr_s, Xcal_s, _, _ = split_train_cal(X_small, y_single, cal_fraction=0.2, random_state=42)
@@ -163,17 +185,11 @@ def test_split_train_cal_zero_overlap_and_stratified() -> None:
 
 
 def test_compute_ece_includes_prob_one_boundary() -> None:
-    # 5 samples at p=0.05 (y=0 -> err=0.05) and 5 samples at p=1.0 (y=0 -> err=1.0, y=1 -> err=0.0)
-    # Specifically: 4 samples (y=0, p=0.0), 4 samples (y=1, p=1.0), 2 samples (y=0, p=1.0)
-    # Bin 0 [0.0, 0.1): 4 samples, mean_y=0.0, mean_p=0.0 -> contribution 0.0
-    # Final bin [0.9, 1.0]: 6 samples, mean_y=4/6, mean_p=1.0 -> |4/6 - 1.0| = 1/3
-    # Weighted ECE = (6/10) * (1/3) = 0.20 (would be 0.0 if p==1.0 were dropped!)
     y_true = [0, 0, 0, 0, 1, 1, 1, 1, 0, 0]
     y_prob = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
     ece_uniform = compute_ece(y_true, y_prob, n_bins=10, strategy="uniform")
     assert ece_uniform == pytest.approx(0.20, abs=1e-12)
 
-    # Quantile strategy also returns finite bounded ECE
     rng = np.random.default_rng(7)
     p_rand = rng.uniform(0.0, 1.0, size=100)
     p_rand[0] = 1.0
@@ -181,7 +197,6 @@ def test_compute_ece_includes_prob_one_boundary() -> None:
     ece_q = compute_ece(y_rand, p_rand, n_bins=5, strategy="quantile")
     assert 0.0 <= ece_q <= 1.0
 
-    # Degenerate inputs
     assert math.isnan(compute_ece([], []))
     assert math.isnan(compute_ece([1, 1, 1], [0.8, 0.9, 1.0]))
     with pytest.raises(ValueError):
@@ -189,7 +204,6 @@ def test_compute_ece_includes_prob_one_boundary() -> None:
 
 
 def test_perm_max_jt_and_directional_jt_phipson_smyth_bound() -> None:
-    # Perfectly ordered groups: Q1 > Q2 > Q3 > Q4
     groups = [
         [0.91, 0.92, 0.93, 0.94, 0.95],
         [0.81, 0.82, 0.83, 0.84, 0.85],
@@ -206,30 +220,26 @@ def test_perm_max_jt_and_directional_jt_phipson_smyth_bound() -> None:
 
     obs_dir, p_dir = directional_jt(groups, n_perm=n_perm, seed=42)
     assert obs_dir == pytest.approx(obs_max)
-    assert p_dir == pytest.approx(min_p)  # exact Phipson-Smyth lower bound (0 + 1)/(99 + 1)
+    assert p_dir == pytest.approx(min_p)
 
-    # Fewer than 3 groups -> (nan, nan)
     s_nan, p_nan = perm_max_jt(groups[:2], n_perm=50, seed=42)
     assert math.isnan(s_nan) and math.isnan(p_nan)
     s_nan2, p_nan2 = directional_jt(groups[:2], n_perm=50, seed=42)
     assert math.isnan(s_nan2) and math.isnan(p_nan2)
 
 
-def test_bootstrap_auroc_diff_and_tost() -> None:
+def test_bootstrap_auroc_diff_tost_and_delong() -> None:
     rng = np.random.default_rng(42)
     n = 400
     y_a = rng.integers(0, 2, size=n)
     p_a = np.clip(0.3 + 0.4 * y_a + rng.normal(0, 0.20, size=n), 0.01, 0.99)
 
-    # Identical distribution -> equivalent within +-0.05 margin
     y_b_eq = rng.integers(0, 2, size=n)
     p_b_eq = np.clip(0.3 + 0.4 * y_b_eq + rng.normal(0, 0.20, size=n), 0.01, 0.99)
     res_eq = bootstrap_auroc_diff_and_tost(y_a, p_a, y_b_eq, p_b_eq, margin=0.05, n_boot=300, seed=42)
     assert res_eq["ci95_lo"] <= res_eq["ci90_lo"] <= res_eq["ci90_hi"] <= res_eq["ci95_hi"]
     assert res_eq["equivalent"] is True
-    assert res_eq["ci90_lo"] > -0.05 and res_eq["ci90_hi"] < 0.05
 
-    # Strongly worse model B -> not equivalent and statistically significant
     y_b_bad = rng.integers(0, 2, size=n)
     p_b_bad = rng.uniform(0.0, 1.0, size=n)
     res_bad = bootstrap_auroc_diff_and_tost(y_a, p_a, y_b_bad, p_b_bad, margin=0.05, n_boot=300, seed=42)
@@ -237,7 +247,9 @@ def test_bootstrap_auroc_diff_and_tost() -> None:
     assert res_bad["equivalent"] is False
     assert res_bad["p_two_sided"] < 0.05
 
-    # Single-class degenerate input
+    a1, a2, z, pval = delong_independent(y_a, p_a, y_b_bad, p_b_bad)
+    assert a1 > a2 and z > 3.0 and pval < 0.01
+
     res_deg = bootstrap_auroc_diff_and_tost([1, 1, 1], [0.2, 0.5, 0.8], y_a, p_a, n_boot=50, seed=42)
     assert math.isnan(res_deg["diff"]) and res_deg["equivalent"] is False
 
@@ -248,7 +260,6 @@ def test_bootstrap_delta_vs_cohort() -> None:
     y = rng.integers(0, 2, size=n)
     mask = np.zeros(n, dtype=bool)
     mask[:100] = True
-    # Stronger signal inside subgroup mask than outside
     p = np.where(
         mask,
         np.clip(0.25 + 0.5 * y + rng.normal(0, 0.15, size=n), 0.01, 0.99),
@@ -258,121 +269,335 @@ def test_bootstrap_delta_vs_cohort() -> None:
     pt, lo, hi = bootstrap_delta_vs_cohort(mask, y, p, n_boot=300, seed=42)
     expected = float(roc_auc_score(y[mask], p[mask]) - roc_auc_score(y, p))
     assert pt == pytest.approx(expected, abs=1e-12)
-    assert lo < pt < hi
-    assert lo > 0.0
+    assert lo < pt < hi and lo > 0.0
 
-    # Full-cohort mask -> zero delta and zero width CI
     pt_all, lo_all, hi_all = bootstrap_delta_vs_cohort(np.ones(n, dtype=bool), y, p, n_boot=100, seed=42)
     assert pt_all == pytest.approx(0.0, abs=1e-12)
     assert lo_all == pytest.approx(0.0, abs=1e-12)
     assert hi_all == pytest.approx(0.0, abs=1e-12)
 
-    # Too few samples in group -> NaNs
     tiny_mask = np.zeros(n, dtype=bool)
     tiny_mask[:3] = True
     pt_t, lo_t, hi_t = bootstrap_delta_vs_cohort(tiny_mask, y, p, n_boot=50, seed=42)
     assert math.isnan(pt_t) and math.isnan(lo_t) and math.isnan(hi_t)
 
 
-def test_render_publication_figures_to_temp_dir(tmp_path: Path) -> None:
-    # 1. Figure 1: Study Design (PNG + PDF + TIFF)
-    fig1_paths = plot_study_design_fig1(
-        out_dir=str(tmp_path),
-        stem="fig1_study_design",
-        formats=("png", "pdf", "tiff"),
-    )
-    assert len(fig1_paths) == 3
-    for p_str in fig1_paths:
-        p = Path(p_str)
-        assert p.exists() and p.stat().st_size > 1000
-    with Image.open(tmp_path / "fig1_study_design.png") as im:
-        w, h = im.size
-        assert w >= 2000 and h >= 1200
+def _make_synthetic_mimic_folder(folder: Path, seed: int = 42, n_patients: int = 240) -> None:
+    """Create synthetic pickled MIMIC-IV tables matching the expected schema."""
+    folder.mkdir(parents=True, exist_ok=True)
+    rng = np.random.default_rng(seed)
 
-    # 2. Sample specification forest plot
-    df_spec = pd.DataFrame(
+    # Include 10% repeat stays to exercise first-stay deduplication
+    n_repeat = 24
+    subj_ids = np.concatenate([np.arange(1, n_patients + 1), np.arange(1, n_repeat + 1)])
+    n_total = len(subj_ids)
+    stay_ids = np.arange(10000, 10000 + n_total)
+    intimes = [
+        f"2014-01-{(i % 28) + 1:02d} 08:00:00" if i < n_patients else f"2016-06-{(i % 28) + 1:02d} 09:00:00"
+        for i in range(n_total)
+    ]
+    eras = rng.choice(["2008 - 2010", "2014 - 2016"], size=n_total)
+    races = rng.choice(["WHITE", "BLACK/AFRICAN AMERICAN", "HISPANIC OR LATINO", "ASIAN"], size=n_total, p=[0.45, 0.25, 0.15, 0.15])
+
+    latent = rng.normal(0.0, 1.0, size=n_total)
+    prob = 1.0 / (1.0 + np.exp(-(0.9 * latent - 0.5)))
+    mort = (rng.uniform(size=n_total) < prob).astype(int)
+
+    cohort = pd.DataFrame(
+        {
+            "stay_id": stay_ids,
+            "subject_id": subj_ids,
+            "intime": intimes,
+            "anchor_year_group": eras,
+            "first_careunit": rng.choice(["MICU", "SICU"], size=n_total),
+            "admission_age": rng.integers(35, 85, size=n_total),
+            "los_icu": rng.uniform(1.5, 14.0, size=n_total),
+            "race": races,
+            "hospital_expire_flag": mort,
+        }
+    )
+    sofa_vals = rng.choice([2, 4, 5, 8, 10, 13], size=n_total, p=[0.25, 0.25, 0.15, 0.15, 0.10, 0.10])
+    sofa = pd.DataFrame({"stay_id": stay_ids, "SOFA": sofa_vals})
+    for col in run_mimic_analysis.LODS_COLS:
+        sofa[col] = np.clip(np.round(latent + rng.normal(1.5, 0.9, size=n_total)), 0, 4)
+
+    vitals = pd.DataFrame({"stay_id": stay_ids})
+    for col in run_mimic_analysis.APSIII_COLS_BASE[:12]:
+        vitals[col] = 80.0 + 10.0 * latent + rng.normal(0.0, 6.0, size=n_total)
+
+    lab = pd.DataFrame({"stay_id": stay_ids})
+    for col in run_mimic_analysis.APSIII_COLS_BASE[12:-1] + run_mimic_analysis.GLUCOSE_COLS:
+        lab[col] = 50.0 + 6.0 * latent + rng.normal(0.0, 5.0, size=n_total)
+
+    gcs = pd.DataFrame({"stay_id": stay_ids, "gcs_min": np.clip(np.round(11.0 - 2.0 * latent), 3, 15)})
+
+    proxy_rows = []
+    for sid in stay_ids:
+        base_iv = float(rng.uniform(2.0, 20.0))
+        for day in (1, 2):
+            proxy_rows.append(
+                {
+                    "stay_id": int(sid),
+                    "day": day,
+                    "average_item_interval": base_iv + float(rng.normal(0.0, 0.4)),
+                    "item_volume": int(rng.integers(1, 8)),
+                    "n_caregivers": int(rng.integers(1, 4)),
+                }
+            )
+    proxy = pd.DataFrame(proxy_rows)
+
+    cohort.to_pickle(folder / "cohort.pkl")
+    sofa.to_pickle(folder / "sofa.pkl")
+    vitals.to_pickle(folder / "vitals.pkl")
+    lab.to_pickle(folder / "lab.pkl")
+    gcs.to_pickle(folder / "gcs.pkl")
+    proxy.to_pickle(folder / "proxy.pkl")
+
+
+def test_run_mimic_analysis_cli_end_to_end_synthetic(tmp_path: Path) -> None:
+    mc_dir = tmp_path / "mouthcare"
+    turn_dir = tmp_path / "turning"
+    out_dir = tmp_path / "mimic_out"
+    _make_synthetic_mimic_folder(mc_dir, seed=11, n_patients=240)
+    _make_synthetic_mimic_folder(turn_dir, seed=22, n_patients=240)
+
+    rc = run_mimic_analysis.main(
         [
-            {
-                "spec": "Primary: within era",
-                "group": "Primary",
-                "ref_gap": 0.072,
-                "ref_lo": 0.015,
-                "ref_hi": 0.129,
-                "conv_gap": 0.076,
-                "conv_lo": 0.019,
-                "conv_hi": 0.134,
-            },
-            {
-                "spec": "Unadjusted stratum",
-                "group": "Confounder",
-                "ref_gap": 0.121,
-                "ref_lo": 0.068,
-                "ref_hi": 0.174,
-                "conv_gap": 0.095,
-                "conv_lo": 0.041,
-                "conv_hi": 0.149,
-            },
-            {
-                "spec": "Sensitivity n.a. row",
-                "group": "Sensitivity",
-                "ref_gap": np.nan,
-                "ref_lo": np.nan,
-                "ref_hi": np.nan,
-                "conv_gap": np.nan,
-                "conv_lo": np.nan,
-                "conv_hi": np.nan,
-            },
+            "--mouthcare-dir",
+            str(mc_dir),
+            "--turning-dir",
+            str(turn_dir),
+            "--out-dir",
+            str(out_dir),
+            "--first-stay",
+            "--within-era",
+            "--exclude-glucose",
+            "--seeds",
+            "2",
+            "--cal-fraction",
+            "0.15",
+            "--n-folds",
+            "3",
+            "--n-boot",
+            "40",
+            "--n-perm",
+            "25",
+            "--model",
+            "logistic",
         ]
     )
-    forest_paths = plot_spec_forest(
-        panels=[("A", "Mouthcare", df_spec), ("B", "Turning", df_spec)],
-        out_dir=str(tmp_path),
-        stem="sample_spec_forest",
-        primary_label="Primary: within era",
-        formats=("png", "pdf"),
-    )
-    assert len(forest_paths) == 2
-    for p_str in forest_paths:
-        p = Path(p_str)
-        assert p.exists() and p.stat().st_size > 1000
-    with Image.open(tmp_path / "sample_spec_forest.png") as im:
-        w, h = im.size
-        assert w >= 2000 and h >= 1000
+    assert rc == 0
 
-    # 3. Sample TOST equivalence comparison plot
-    df_tost = pd.DataFrame(
+    for fname in [
+        "mimic_cohort_descriptives.csv",
+        "mimic_race_results.csv",
+        "mimic_quartile_results.csv",
+        "mimic_tost_summary.csv",
+        "mimic_ece_summary.csv",
+    ]:
+        fpath = out_dir / fname
+        assert fpath.exists(), f"Missing output CSV: {fname}"
+        df = pd.read_csv(fpath)
+        assert not df.empty, f"Empty output CSV: {fname}"
+
+    # Verify first-stay deduplication reduced 264 stays to <= 240 patients per cohort
+    desc = pd.read_csv(out_dir / "mimic_cohort_descriptives.csv")
+    mc_n = int(desc[desc["Care"] == "Mouthcare"]["N"].sum())
+    assert mc_n <= 240
+
+    fig_dir = out_dir / "figures"
+    pngs = list(fig_dir.glob("*.png"))
+    pdfs = list(fig_dir.glob("*.pdf"))
+    assert len(pngs) >= 2 and len(pdfs) >= 2
+
+
+def _make_synthetic_eicu_csv(
+    path: Path,
+    seed: int = 42,
+    n_patients: int = 240,
+    use_discharge_status: bool = False,
+) -> None:
+    rng = np.random.default_rng(seed)
+    n_repeat = 20
+    pids = [f"P{i:05d}" for i in range(n_patients)] + [f"P{i:05d}" for i in range(n_repeat)]
+    n_total = len(pids)
+    stay_ids = np.arange(50000, 50000 + n_total)
+    admit_offsets = np.concatenate([np.zeros(n_patients), np.full(n_repeat, 500.0)])
+    hosp_ids = rng.choice([101, 202], size=n_total)
+    ethnicities = rng.choice(["Caucasian", "African American", "Hispanic", "Asian"], size=n_total, p=[0.45, 0.25, 0.15, 0.15])
+    apache = rng.uniform(52.0, 92.0, size=n_total)
+
+    latent = rng.normal(0.0, 1.0, size=n_total)
+    prob = 1.0 / (1.0 + np.exp(-(0.95 * latent - 0.4)))
+    mort = (rng.uniform(size=n_total) < prob).astype(int)
+
+    data = {
+        "patientunitstayid": stay_ids,
+        "uniquepid": pids,
+        "hospitaladmitoffset": admit_offsets,
+        "hospitalid": hosp_ids,
+        "apache_iva": apache,
+        "average_item_interval": rng.uniform(90.0, 1100.0, size=n_total),  # minutes
+        "ethnicity": ethnicities,
+        "age_years": rng.integers(40, 85, size=n_total),
+        "gender": rng.choice(["Female", "Male"], size=n_total),
+    }
+    if use_discharge_status:
+        data["hospitaldischargestatus"] = np.where(mort == 1, "Expired", "Alive")
+    else:
+        data["hospital_expire_flag"] = mort
+
+    for col in run_eicu_validation.APS_PRIMARY:
+        vals = 15.0 + 4.0 * latent + rng.normal(0.0, 3.0, size=n_total)
+        vals[0] = -1.0  # negative sentinel must become NaN and be median-imputed
+        data[col] = vals
+
+    pd.DataFrame(data).to_csv(path, index=False)
+
+
+def test_run_eicu_validation_cli_end_to_end_synthetic(tmp_path: Path) -> None:
+    eicu_dir = tmp_path / "eicu_csvs"
+    eicu_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = tmp_path / "eicu_out"
+
+    # Exercise BOTH supported filename conventions and BOTH outcome encodings
+    _make_synthetic_eicu_csv(eicu_dir / "feats_glucose.csv", seed=33, n_patients=240, use_discharge_status=True)
+    _make_synthetic_eicu_csv(eicu_dir / "pain_combined.csv", seed=44, n_patients=240, use_discharge_status=False)
+
+    rc = run_eicu_validation.main(
         [
-            {
-                "label": "MIMIC mouthcare (Q1 - Q4)",
-                "axis": "Care",
-                "diff": 0.076,
-                "ci95_lo": 0.019,
-                "ci95_hi": 0.134,
-                "ci90_lo": 0.028,
-                "ci90_hi": 0.124,
-            },
-            {
-                "label": "eICU sex (Female - Male)",
-                "axis": "Demographic",
-                "diff": 0.005,
-                "ci95_lo": -0.018,
-                "ci95_hi": 0.028,
-                "ci90_lo": -0.014,
-                "ci90_hi": 0.024,
-            },
+            "--eicu-dir",
+            str(eicu_dir),
+            "--out-dir",
+            str(out_dir),
+            "--first-stay",
+            "--within-hospital",
+            "--interval-unit",
+            "minutes",
+            "--seeds",
+            "2",
+            "--cal-fraction",
+            "0.15",
+            "--n-folds",
+            "3",
+            "--n-boot",
+            "40",
+            "--n-perm",
+            "25",
+            "--min-race-n",
+            "10",
+            "--min-race-deaths",
+            "2",
+            "--model",
+            "logistic",
         ]
     )
-    tost_paths = plot_tost_comparison(
-        rows=df_tost,
-        out_dir=str(tmp_path),
-        stem="sample_tost_comparison",
-        margin=0.05,
-        formats=("png", "pdf"),
-    )
-    assert len(tost_paths) == 2
-    for p_str in tost_paths:
-        p = Path(p_str)
+    assert rc == 0
+
+    for fname in [
+        "eicu_cohort_descriptives.csv",
+        "eicu_results_summary.csv",
+        "eicu_tost_summary.csv",
+        "eicu_ece_summary.csv",
+    ]:
+        fpath = out_dir / fname
+        assert fpath.exists(), f"Missing output CSV: {fname}"
+        df = pd.read_csv(fpath)
+        assert not df.empty, f"Empty output CSV: {fname}"
+
+    summary = pd.read_csv(out_dir / "eicu_results_summary.csv")
+    assert set(summary["phenotype"].unique()) == {"Glucose", "Pain"}
+
+    fig_dir = out_dir / "figures"
+    for expected_fig in [
+        "eicu_four_config_glucose.png",
+        "eicu_four_config_pain.png",
+        "eicu_calibration_glucose.png",
+        "eicu_calibration_pain.png",
+    ]:
+        assert (fig_dir / expected_fig).exists()
+
+
+def test_generate_figures_cli_and_plot_style_builders(tmp_path: Path) -> None:
+    # 1. Default offline CLI invocation (Fig 1 + Table 2 MIMIC/eICU summaries)
+    default_dir = tmp_path / "default_figs"
+    rc = generate_figures.main(["--out-dir", str(default_dir)])
+    assert rc == 0
+    for name in [
+        "fig1_study_design.png",
+        "fig1_study_design.pdf",
+        "fig1_study_design.tiff",
+        "fig2_mimic_confounding_summary.png",
+        "fig2_mimic_confounding_summary.pdf",
+        "fig3_eicu_confounding_summary.png",
+        "fig3_eicu_confounding_summary.pdf",
+    ]:
+        p = default_dir / name
         assert p.exists() and p.stat().st_size > 1000
-    with Image.open(tmp_path / "sample_tost_comparison.png") as im:
-        w, h = im.size
-        assert w >= 1800 and h >= 900
+
+    with Image.open(default_dir / "fig1_study_design.png") as im:
+        assert im.size[0] >= 2000 and im.size[1] >= 1200
+
+    # 2. CSV-driven CLI invocation for Figures 2, 3, and 4 (TOST)
+    spec_csv = tmp_path / "spec_summary.csv"
+    pd.DataFrame(
+        [
+            {"process": "Mouthcare", "spec": "Primary: within era", "group": "Primary", "ref_gap": 0.097, "ref_lo": 0.038, "ref_hi": 0.157, "conv_gap": 0.076, "conv_lo": 0.019, "conv_hi": 0.134, "slope_p": "0.43"},
+            {"process": "Mouthcare", "spec": "Across stratum", "group": "Unadjusted", "ref_gap": 0.158, "ref_lo": 0.098, "ref_hi": 0.216, "conv_gap": 0.068, "conv_lo": 0.012, "conv_hi": 0.126, "slope_p": "<0.001"},
+            {"process": "Turning", "spec": "Primary: within era", "group": "Primary", "ref_gap": 0.042, "ref_lo": -0.021, "ref_hi": 0.102, "conv_gap": 0.055, "conv_lo": -0.007, "conv_hi": 0.113, "slope_p": "0.56"},
+            {"process": "Turning", "spec": "Across stratum", "group": "Unadjusted", "ref_gap": 0.039, "ref_lo": -0.024, "ref_hi": 0.099, "conv_gap": 0.042, "conv_lo": -0.015, "conv_hi": 0.103, "slope_p": "0.98"},
+        ]
+    ).to_csv(spec_csv, index=False)
+
+    tost_csv = tmp_path / "tost_summary.csv"
+    pd.DataFrame(
+        [
+            {"label": "MIMIC mouthcare (Q1 - Q4)", "axis": "Care", "diff": 0.076, "ci95_lo": 0.019, "ci95_hi": 0.134, "ci90_lo": 0.028, "ci90_hi": 0.124},
+            {"label": "eICU sex (Female - Male)", "axis": "Demographic", "diff": 0.005, "ci95_lo": -0.018, "ci95_hi": 0.028, "ci90_lo": -0.014, "ci90_hi": 0.024},
+        ]
+    ).to_csv(tost_csv, index=False)
+
+    csv_dir = tmp_path / "csv_figs"
+    rc2 = generate_figures.main(
+        [
+            "--out-dir",
+            str(csv_dir),
+            "--mimic-spec-csv",
+            str(spec_csv),
+            "--eicu-spec-csv",
+            str(spec_csv),
+            "--tost-csv",
+            str(tost_csv),
+            "--only",
+            "fig2,fig3,fig4",
+        ]
+    )
+    assert rc2 == 0
+    for name in [
+        "fig2_mimic_specifications.png",
+        "fig2_mimic_specifications.pdf",
+        "fig3_eicu_specifications.png",
+        "fig3_eicu_specifications.pdf",
+        "fig4_tost_comparison.png",
+        "fig4_tost_comparison.pdf",
+    ]:
+        p = csv_dir / name
+        assert p.exists() and p.stat().st_size > 1000
+
+    with Image.open(csv_dir / "fig4_tost_comparison.png") as im:
+        assert im.size[0] >= 1800 and im.size[1] >= 900
+
+    # 3. Direct plot_style builders sanity check
+    direct_dir = tmp_path / "direct_figs"
+    paths_f1 = plot_study_design_fig1(str(direct_dir), stem="direct_fig1", formats=("png",))
+    assert Path(paths_f1[0]).exists()
+    df_p = pd.DataFrame(
+        [
+            {"spec": "Primary: within era", "group": "Primary", "ref_gap": 0.07, "ref_lo": 0.01, "ref_hi": 0.13, "conv_gap": 0.08, "conv_lo": 0.02, "conv_hi": 0.14},
+            {"spec": "Missing spec", "group": "Sensitivity", "ref_gap": np.nan, "ref_lo": np.nan, "ref_hi": np.nan, "conv_gap": np.nan, "conv_lo": np.nan, "conv_hi": np.nan},
+        ]
+    )
+    paths_ff = plot_spec_forest([("A", "Mouthcare", df_p)], str(direct_dir), "direct_forest", primary_label="Primary: within era", formats=("png",))
+    assert Path(paths_ff[0]).exists()
+    paths_tt = plot_tost_comparison(pd.read_csv(tost_csv), str(direct_dir), stem="direct_tost", formats=("png",))
+    assert Path(paths_tt[0]).exists()

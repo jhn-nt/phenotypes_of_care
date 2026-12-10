@@ -4,8 +4,8 @@ data/*
 *.csv
 *.pkl
 
-# Generated outputs
-figures/
+# Local analysis runs and spreadsheets (never commit patient outputs)
+outputs/
 mortality_results.xlsx
 *.xlsx
 

@@ -46,6 +46,11 @@ dev = [
     "pillow>=10.0",
 ]
 
+[project.scripts]
+phenotypes-mimic = "scripts.run_mimic_analysis:main"
+phenotypes-eicu = "scripts.run_eicu_validation:main"
+phenotypes-figures = "scripts.generate_figures:main"
+
 [project.urls]
 Repository = "https://github.com/jhn-nt/phenotypes_of_care"
 

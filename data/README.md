@@ -2,7 +2,7 @@
 
 No data files are included in this repository. MIMIC-IV and eICU-CRD are credentialed PhysioNet databases whose Data Use Agreements (DUAs) prohibit redistribution of patient-level records.
 
-> **Extraction scripts note:** The SQL/CSV cohort extraction queries and 24-specification multi-spec analysis scripts for the `JAMIA_version` manuscript await Raffaele Giancotti's upcoming push to this repository. This document describes the exact local `.pkl` and `.csv` schemas expected by `main/care_phenotypes_mimic.ipynb` and `main/eicu_validation.ipynb`.
+> **Extraction scripts note:** The SQL/CSV cohort extraction queries and 24-specification multi-spec analysis scripts for the `JAMIA_version` manuscript await Raffaele Giancotti's upcoming push to this repository. This document describes the exact local `.pkl` and `.csv` schemas expected by `scripts/run_mimic_analysis.py` (and thin quickstart `main/care_phenotypes_mimic.ipynb`) and `scripts/run_eicu_validation.py` (and thin quickstart `main/eicu_validation.ipynb`).
 
 ## Access
 

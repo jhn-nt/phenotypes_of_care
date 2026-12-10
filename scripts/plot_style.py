@@ -77,6 +77,8 @@ def save_pub_figure(
         save_kwargs = {"bbox_inches": "tight", "pad_inches": 0.08}
         if ext.lower() in {"png", "tif", "tiff"}:
             save_kwargs["dpi"] = dpi
+        if ext.lower() in {"tif", "tiff"}:
+            save_kwargs["pil_kwargs"] = {"compression": "tiff_lzw"}
         fig.savefig(path, **save_kwargs)
         saved.append(path)
     return saved
@@ -340,28 +342,30 @@ def plot_spec_forest(
     stem: str,
     primary_label: str,
     xlim: Optional[Tuple[float, float]] = None,
+    suptitle: Optional[str] = None,
     formats: Sequence[str] = ("png", "pdf"),
 ) -> List[str]:
     """Publication forest plot across analysis specifications with highlighted primary row.
 
     Each panel tuple is ``(panel_letter, panel_title, df)`` where ``df`` has
     columns: ``spec``, ``group``, ``ref_gap``, ``ref_lo``, ``ref_hi``,
-    ``conv_gap``, ``conv_lo``, ``conv_hi``.
+    ``conv_gap``, ``conv_lo``, ``conv_hi``, and optional ``slope_p``.
     """
     apply_publication_style()
     n_panels = len(panels)
     n_rows = len(panels[0][2])
-    fig_h = max(4.8, 0.44 * n_rows + 1.6)
-    fig, axes = plt.subplots(1, n_panels, figsize=(5.2 * n_panels + 2.8, fig_h), sharey=True)
+    fig_h = max(3.8, 0.56 * n_rows + 1.9)
+    fig, axes = plt.subplots(1, n_panels, figsize=(5.4 * n_panels + 2.8, fig_h), sharey=True)
     if n_panels == 1:
         axes = [axes]
 
     y_pos = np.arange(n_rows)[::-1]
     offset = 0.16
+    added_ref = False
+    added_conv = False
 
     for idx, (letter, title, df) in enumerate(panels):
         ax = axes[idx]
-        # Shade alternating specification groups and highlight primary row
         groups = df["group"].tolist() if "group" in df.columns else [""] * n_rows
         seen_groups: List[str] = []
         for g in groups:
@@ -372,51 +376,76 @@ def plot_spec_forest(
         for r_i, row in enumerate(df.itertuples(index=False)):
             y = y_pos[r_i]
             if row.spec == primary_label:
-                ax.axhspan(y - 0.48, y + 0.48, color="#E8F1FA", alpha=0.9, zorder=0)
+                ax.axhspan(y - 0.45, y + 0.45, color="#E8F1FA", alpha=0.9, zorder=0)
             elif group_parity.get(groups[r_i], False):
-                ax.axhspan(y - 0.48, y + 0.48, color="#F3F4F6", alpha=0.85, zorder=0)
+                ax.axhspan(y - 0.45, y + 0.45, color="#F3F4F6", alpha=0.85, zorder=0)
 
         ax.axvline(0.0, color="#222222", lw=1.1, zorder=1)
         ax.xaxis.grid(True, linestyle=":", alpha=0.45, color="#999999", zorder=0)
 
+        has_p = "slope_p" in df.columns
         for r_i, row in enumerate(df.itertuples(index=False)):
             y = y_pos[r_i]
-            if pd.notna(row.ref_gap):
+            has_ref = pd.notna(row.ref_gap)
+            has_conv = pd.notna(row.conv_gap)
+            if has_ref:
                 ax.errorbar(
                     row.ref_gap,
-                    y + offset,
+                    y + (offset if has_conv else 0.0),
                     xerr=[[row.ref_gap - row.ref_lo], [row.ref_hi - row.ref_gap]],
                     fmt="o",
                     color=MODEL_COLOURS["Reference"],
-                    markersize=5.8,
-                    lw=2.0,
+                    markersize=6.0,
+                    lw=2.1,
                     capsize=0,
-                    label="Reference model (Q1-trained, unless control)" if (idx == 0 and r_i == 0) else None,
+                    label="Reference model (Q1-trained, unless control)" if not added_ref else None,
                     zorder=3,
                 )
+                added_ref = True
+            if has_conv:
                 ax.errorbar(
                     row.conv_gap,
-                    y - offset,
+                    y - (offset if has_ref else 0.0),
                     xerr=[[row.conv_gap - row.conv_lo], [row.conv_hi - row.conv_gap]],
                     fmt="o",
                     color=MODEL_COLOURS["Conventional"],
                     markerfacecolor="white",
-                    markeredgewidth=1.5,
-                    markersize=5.6,
-                    lw=1.7,
+                    markeredgewidth=1.6,
+                    markersize=5.8,
+                    lw=1.8,
                     capsize=0,
-                    label="Conventional model (all quartiles)" if (idx == 0 and r_i == 0) else None,
+                    label="Conventional model (all quartiles)" if not added_conv else None,
                     zorder=3,
                 )
-            else:
+                added_conv = True
+            if not has_ref and not has_conv:
                 ax.text(0.05, y, "n.a.", ha="center", va="center", color="#777777", fontsize=9.5)
 
-        ax.set_title(f"{letter}. {title}", loc="left", fontweight="bold", pad=8)
-        ax.set_xlabel("AUROC gap, Q1 minus Q4\n(\u2190 Q4 higher  |  Q1 higher \u2192)")
         if xlim is not None:
             ax.set_xlim(*xlim)
 
-    # Y-axis labels with bold primary row
+        if has_p:
+            lo_x, hi_x = ax.get_xlim()
+            span = hi_x - lo_x
+            ax.set_xlim(lo_x, hi_x + 0.28 * span)
+            text_x = hi_x + 0.25 * span
+            for r_i, row in enumerate(df.itertuples(index=False)):
+                p_val = getattr(row, "slope_p", None)
+                if pd.notna(p_val) and str(p_val).strip():
+                    ax.text(
+                        text_x,
+                        y_pos[r_i],
+                        f"P {p_val}" if str(p_val).startswith("<") else f"P = {p_val}",
+                        ha="right",
+                        va="center",
+                        fontsize=8.8,
+                        color="#333333",
+                    )
+
+        ax.set_ylim(-0.60, n_rows - 0.40)
+        ax.set_title(f"{letter}. {title}", loc="left", fontweight="bold", pad=8)
+        ax.set_xlabel("AUROC gap, Q1 minus Q4\n(\u2190 Q4 higher  |  Q1 higher \u2192)")
+
     labels = panels[0][2]["spec"].tolist()
     axes[0].set_yticks(y_pos)
     axes[0].set_yticklabels(labels)
@@ -426,15 +455,29 @@ def plot_spec_forest(
             tick.set_color("#005282")
 
     handles, leg_labels = axes[0].get_legend_handles_labels()
-    fig.legend(
-        handles,
-        leg_labels,
-        loc="upper center",
-        bbox_to_anchor=(0.55, 1.03),
-        ncol=2,
-        frameon=False,
-    )
-    fig.tight_layout(rect=[0, 0, 1, 0.95])
+    if suptitle:
+        fig.suptitle(suptitle, fontweight="bold", fontsize=12.0, y=0.985)
+        fig.legend(
+            handles,
+            leg_labels,
+            loc="upper center",
+            bbox_to_anchor=(0.55, 0.935),
+            ncol=2,
+            frameon=False,
+        )
+        top_rect = 0.875
+    else:
+        fig.legend(
+            handles,
+            leg_labels,
+            loc="upper center",
+            bbox_to_anchor=(0.55, 1.01),
+            ncol=2,
+            frameon=False,
+        )
+        top_rect = 0.92
+
+    fig.tight_layout(rect=[0, 0, 1, top_rect])
     paths = save_pub_figure(fig, out_dir, stem, dpi=300, formats=formats)
     plt.close(fig)
     return paths
