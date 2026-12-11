@@ -1,77 +1,50 @@
-# Calibrated to Injustice and Accurately Unjust
+# Phenotypes of Care
 
-Analysis code for *Calibrated to Injustice and Accurately Unjust: Clinical AI Has Been Predicting the Wrong World*.
+<p align="center">
+  <img src="figures/fig1_study_design.png" alt="Study design schematic across MIMIC-IV v3.1 and eICU-CRD v2.0 cohorts, care-frequency quartiles, models, evaluation, and subgroup audits." width="760">
+</p>
 
-The code implements the Four-Configuration Logical Asymmetry design, the Therapeutic-capability Reference Model (TRM), Clinical-Regime Decomposition, and the calibration analysis, in MIMIC-IV (primary) and eICU-CRD (external validation).
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
+  <a href="REPRODUCIBILITY.md"><img src="https://img.shields.io/badge/reproducibility-guide-0f766e.svg" alt="Reproducibility Guide"></a>
+  <a href="https://physionet.org/content/mimiciv/3.1/"><img src="https://img.shields.io/badge/data-MIMIC--IV%20v3.1-3b5b78.svg" alt="MIMIC-IV v3.1"></a>
+  <a href="https://physionet.org/content/eicu-crd/2.0/"><img src="https://img.shields.io/badge/data-eICU--CRD%20v2.0-3b5b78.svg" alt="eICU-CRD v2.0"></a>
+</p>
 
-## Contents
+Code and publication figures for *Fairness audits of ICU mortality models by care process phenotype are confounded by repeat stays, calendar time and hospital* (MIT Critical Data).
 
-| Path | Description |
-|---|---|
-| `main/care_phenotypes_mimic.ipynb` | MIMIC-IV analysis: mouthcare and turning phenotypes. Produces Figures 1–4 and Extended Data Table 2. |
-| `main/eicu_validation.ipynb` | eICU-CRD external validation: glycemic monitoring and pain reassessment phenotypes. Produces Extended Data Table 3. |
-| `requirements.txt` | Pinned package versions. |
-| `data/README.md` | Data access, cohort definitions, and expected file layout. |
+### What we found
 
-The two notebooks are independent and can be run in either order.
+- **Structural confounding:** Repeat ICU stays, calendar-era documentation drift in MIMIC-IV v3.1 (2008-2019), and hospital documentation practices across 188 eICU-CRD v2.0 hospitals create large apparent care-specific performance gaps in naive audits.
+- **Residual shared gap:** After removing repeat stays and stratifying care quartiles within calendar era or hospital, no meaningful care-specific reference-model excess remains, while a modest gap shared by both models persists for mouthcare (0.076 AUROC, 95% CI 0.019-0.134) and pain reassessment (0.040 AUROC, 95% CI 0.004-0.076).
+- **Demographic audits and equivalence:** Race audits rarely established equivalence within +-0.05 AUROC because of subgroup sample sizes, highlighting the need for equivalence testing alongside confounding-controlled non-demographic audits.
 
-## System requirements
+### Reproduce
 
-- Python 3.9 (tested on 3.9.12)
-- Tested on Windows 11
-- No non-standard hardware. Approximately 8 GB RAM is sufficient.
-
-## Installation
+Full installation, offline figure regeneration, CLI pipeline commands, and PhysioNet dataset setup live in [`REPRODUCIBILITY.md`](REPRODUCIBILITY.md). No patient-level data are redistributed here (see [`data/README.md`](data/README.md)).
 
 ```bash
 git clone https://github.com/jhn-nt/phenotypes_of_care.git
 cd phenotypes_of_care
-pip install -r requirements.txt
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+pytest -q
+python scripts/generate_figures.py --out-dir figures
 ```
 
-Typical install time on a standard desktop: 2–5 minutes.
+### Citation
 
-## Data
-
-Both analyses use credentialed public databases that cannot be redistributed here. Each requires a PhysioNet account, completion of the required training, and a signed data use agreement.
-
-- MIMIC-IV — https://physionet.org/content/mimiciv/
-- eICU Collaborative Research Database — https://physionet.org/content/eicu-crd/
-
-Cohort definitions and the expected file layout are in [`data/README.md`](data/README.md).
-
-## Running the analysis
-
-**MIMIC-IV.** Set `MOUTHCARE_FOLDER` and `TURNING_FOLDER` in Cell 4 to your local extract folders, then run all cells.
-
-**eICU-CRD.** Set the CSV folder path in Cell 2, then run all cells. The Clinical-Regime Decomposition sweep runs first and determines the APACHE IVa analysis windows used by the four-configuration analysis.
-
-### Output
-
-`care_phenotypes_mimic.ipynb` writes to `figures/` and `mortality_results.xlsx`:
-
-- ΔAUROC across all four configurations, per phenotype and severity stratum
-- Clinical-Regime Decomposition across the SOFA spectrum
-- TRM calibration curves and Expected Calibration Error
-- Four-configuration results
-
-`eicu_validation.ipynb` produces the equivalent four-configuration results for both eICU phenotypes (Extended Data Table 3), together with the Clinical-Regime Decomposition sweep that defines the analysis windows.
-
-### Runtime
-
-On a standard desktop, end to end:
-
-- `care_phenotypes_mimic.ipynb`: approximately 60 minutes
-- `eicu_validation.ipynb`: approximately 40 minutes
-
-Runtime is dominated by the Clinical-Regime Decomposition sweep and the resampling: 2,000 bootstrap resamples for quartile confidence intervals, 1,000 for race, 1,000 permutations for the maximum-JT uniformity test, and 10,000 for the directional JT degradation test.
-
-## License
-
-MIT — see [`LICENSE`](LICENSE).
-
-## Reproducibility
-
-Results are fully reproducible given the same data, the package versions pinned in `requirements.txt`, and random seed 42. Primary AUROC estimates use pooled out-of-fold predictions and are robust to seed choice; seed 42 is fixed for exact numerical reproduction only.
-
-
+```bibtex
+@article{giancotti2026phenotypes,
+  title   = {Fairness audits of ICU mortality models by care process phenotype
+             are confounded by repeat stays, calendar time and hospital},
+  author  = {Giancotti, Raffaele and Upariputtanggoon, Nachanon and
+             Al Attrach, Rafi and AL-Louzi, Rawad M. and Angelotti, Giovanni and
+             Cajas, Sebasti{\'a}n A. and Chaisutyakorn, Krittaphas and
+             Ellen, Jacob G. and Hernandez-Boussard, Tina and
+             Kleinlein, Ricardo and Lorenzi, Lucia M. and
+             Nanyonjo, Josephine and Celi, Leo A.},
+  year    = {2026},
+  note    = {MIT Critical Data; code: \url{https://github.com/jhn-nt/phenotypes_of_care}}
+}
+```
