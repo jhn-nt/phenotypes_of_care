@@ -3,9 +3,13 @@ data/*
 !data/README.md
 *.csv
 *.pkl
+# Aggregate result tables (no patient-level data) are tracked
+!results/revision_*/*.csv
 
 # Local analysis runs and spreadsheets (never commit patient outputs)
 outputs/
+.cache/
+results/rerun/
 mortality_results.xlsx
 *.xlsx
 

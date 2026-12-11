@@ -1,0 +1,17 @@
+Characteristic,MIMIC-IV mouthcare,MIMIC-IV turning,eICU glycemic monitoring,eICU pain reassessment
+"Patients, n","7,771","7,943","49,893","18,428"
+"Hospitals, n",1,1,188,94
+"Age, years",65 (53-76),65 (53-76),71 (60-80),70 (60-80)
+Female,"3,279 (42.2)","3,348 (42.2)","23,236 (46.6)","8,765 (47.6)"
+"Severity score, median (IQR)",SOFA 7 (4-10),SOFA 7 (4-10),APACHE IVa 67 (58-82),APACHE IVa 64 (56-74)
+"Severity stratum: low / medium / high, n","3,556 / 2,947 / 1,268","3,631 / 3,006 / 1,306",window 50-125,window 50-95
+Mechanically ventilated,"7,771 (100.0)","7,943 (100.0)","21,234 (42.6)","6,843 (37.1)"
+"ICU length of stay, days",7.5 (4.6-12.8),7.4 (4.5-12.7),2.8 (1.8-4.9),2.7 (1.8-4.7)
+In-hospital mortality,"2,218 (28.5)","2,277 (28.7)","6,568 (13.2)","1,640 (8.9)"
+"Care interval, hours",12.0 (7.7-16.4),2.3 (2.1-2.6),7.6 (4.4-17.3),6.0 (3.3-12.0)
+Race: White,"4,802 (61.8)","4,919 (61.9)","39,316 (78.8)","14,622 (79.3)"
+Race: Black,791 (10.2),807 (10.2),"5,147 (10.3)","1,997 (10.8)"
+Race: Hispanic/Latino,262 (3.4),266 (3.3),"1,844 (3.7)",874 (4.7)
+Race: Asian,202 (2.6),205 (2.6),679 (1.4),183 (1.0)
+Race: other or unknown,"1,714 (22.1)","1,746 (22.0)","2,907 (5.8)",752 (4.1)
+Admission years,2008 - 2010 to 2017 - 2019,2008 - 2010 to 2017 - 2019,2014 to 2015,2014 to 2015

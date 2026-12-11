@@ -1,8 +1,8 @@
-xgboost==2.1.4
-scikit-learn==1.0.2
-scipy==1.7.3
-numpy==1.21.5
-statsmodels==0.13.2
-pandas==1.4.2
-matplotlib==3.5.1
-openpyxl==3.0.9
+xgboost==3.4.1
+scikit-learn==1.9.1
+scipy==1.18.1
+numpy==2.5.3
+statsmodels==0.15.0
+pandas==3.0.5
+matplotlib==3.11.2
+openpyxl==3.1.5

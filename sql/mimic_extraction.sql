@@ -1,113 +1,142 @@
--- MIMIC-IV v3.1 Cohort Linkage and Care-Process Phenotype Extraction Queries
--- Target database: MIMIC-IV v3.1 (doi:10.13026/kpb9-mt58)
--- Care processes: oral hygiene / mouthcare and patient repositioning / turning
+-- MIMIC-IV care process phenotypes: cohort and care-event extraction (BigQuery)
 --
--- Inclusion criteria:
---   1. Adult ICU stays (admission_age >= 18) admitted in anchor_year_group 2008-2019
---      (linked by stay_id to mimiciv_icu.icustays and mimiciv_hosp.patients)
---   2. Invasive mechanical ventilation duration >= 24 hours
---   3. At least one documented nursing care event of the target phenotype
---   4. First eligible ICU stay per subject_id ordered by intime (deduplicated downstream)
+-- These are the queries that produced the MIMIC-IV extracts analysed in the paper
+-- (data/care_phenotypes_data/{mouthcare,turningcare}/). They come from the dpsdc package of the
+-- Care Phenotypes in Critical Care study: https://github.com/jhn-nt/dpsdc (commit a2dde19),
+-- files dpsdc/experiments/{mouthcare,turnings}/{criteria,proxy}.sql and dpsdc/procedures/cohort.sql.
+-- dpsdc is MIT-licensed, Copyright (c) 2023 Adrien Carrel. The queries are reproduced unchanged
+-- apart from layout and comments.
 --
--- Predictors (35 primary; 37 with glucose_min/glucose_max):
---   - 6 SOFA organ subscores (respiration, cardiovascular, liver, coagulation, renal, cns)
---   - 29 vital/laboratory extremes and means (heart_rate, mbp, temperature, resp_rate min/max/mean;
---     hematocrit, wbc, creatinine, bun, sodium, albumin, bilirubin_total, bicarbonate min/max; gcs_min)
---   - Composite total SOFA is used strictly for severity stratification (0-6, 7-11, >=12), not as a predictor.
+-- The extracts were made with an earlier MIMIC-IV release (admissions 2008-2019) and linked by
+-- stay_id to MIMIC-IV v3.1 (see data/README.md). Applying the care-event rules below to
+-- MIMIC-IV v3.1 chartevents reproduces 97.5% (mouthcare) and 96.5% (turning) of the extracted
+-- day-level counts.
+--
+-- Care-event rules (proxy queries):
+--   * Mouthcare: chartevents itemid 226168 (Oral Care), excluding entries with value 'Swab'.
+--   * Turning:   chartevents itemid 224082 (Turn).
+--   * Only events charted during the FIRST invasive ventilation episode (mimiciv_derived.ventilation).
+--   * Calendar days; events on the intubation date and on the extubation date are excluded.
+--   * Days are numbered consecutively over days with at least one event (DENSE_RANK), so days
+--     without events do not contribute.
+--   * average_item_interval = 24 / events that day (hours); averaged per patient downstream.
+--
+-- An alternative definition that counts all oral care entries (including 'Swab') is in
+-- sql/mimic_care_extraction.sql and src/build_mimic_care.py (sensitivity analysis,
+-- results/revision_2026-12-11/).
 
-WITH vent_stays AS (
-    SELECT
-        stay_id,
-        SUM(EXTRACT(EPOCH FROM (endtime - starttime)) / 3600.0) AS vent_hours
-    FROM mimiciv_derived.ventilation
-    WHERE ventilation_status = 'InvasiveVent'
-    GROUP BY stay_id
-    HAVING SUM(EXTRACT(EPOCH FROM (endtime - starttime)) / 3600.0) >= 24.0
-),
-cohort AS (
-    SELECT
-        icu.stay_id,
-        icu.subject_id,
-        icu.hadm_id,
-        icu.intime,
-        icu.outtime,
-        icu.los AS los_icu,
-        icu.first_careunit,
-        pat.anchor_year_group,
-        pat.gender,
-        age.age AS admission_age,
-        adm.race,
-        adm.hospital_expire_flag,
-        adm.deathtime,
-        CASE
-            WHEN adm.deathtime IS NOT NULL AND adm.deathtime <= icu.outtime THEN 1
-            ELSE 0
-        END AS icu_expire_flag
-    FROM mimiciv_icu.icustays icu
-    INNER JOIN vent_stays vs
-        ON icu.stay_id = vs.stay_id
-    INNER JOIN mimiciv_hosp.patients pat
-        ON icu.subject_id = pat.subject_id
-    INNER JOIN mimiciv_hosp.admissions adm
-        ON icu.hadm_id = adm.hadm_id
-    INNER JOIN mimiciv_derived.age age
-        ON icu.hadm_id = age.hadm_id
-    WHERE age.age >= 18
-      AND pat.anchor_year_group IN ('2008 - 2010', '2011 - 2013', '2014 - 2016', '2017 - 2019')
-),
--- Care events by ICU day: adjust itemid filter for Mouthcare (e.g. 226168 / oral care)
--- vs Turning / Repositioning (e.g. 224082 / Turn)
-care_events AS (
-    SELECT
-        ce.stay_id,
-        FLOOR(EXTRACT(EPOCH FROM (ce.charttime - c.intime)) / 86400.0) + 1 AS day,
-        ce.caregiver_id
-    FROM mimiciv_icu.chartevents ce
-    INNER JOIN cohort c
-        ON ce.stay_id = c.stay_id
-    INNER JOIN mimiciv_icu.d_items di
-        ON ce.itemid = di.itemid
-    WHERE ce.charttime >= c.intime
-      AND ce.charttime <= c.outtime
-      AND (
-          LOWER(di.label) LIKE '%oral care%'
-          OR LOWER(di.label) LIKE '%mouth care%'
-      )
-),
-proxy_daily AS (
-    SELECT
-        stay_id,
-        day,
-        24.0 / COUNT(*) AS average_item_interval,
-        COUNT(*) AS item_volume,
-        COUNT(DISTINCT caregiver_id) AS n_caregivers
-    FROM care_events
-    WHERE day >= 1
-    GROUP BY stay_id, day
-),
-code_status_cmo AS (
-    SELECT
-        stay_id,
-        MAX(CASE WHEN LOWER(value) LIKE '%comfort%' THEN 1 ELSE 0 END) AS cmo_flag
-    FROM mimiciv_icu.chartevents
-    WHERE itemid = 223758
-    GROUP BY stay_id
+
+-- ---------------------------------------------------------------------------------------------
+-- 1. Inclusion criteria (same for mouthcare and turning): first invasive ventilation episode,
+--    first-day weight recorded and between 10 and 250 kg.
+-- ---------------------------------------------------------------------------------------------
+SELECT DISTINCT
+    FIRST_VALUE(ventilation.stay_id) OVER(PARTITION BY ventilation.stay_id, ventilation.ventilation_status ORDER BY ventilation.starttime) AS stay_id,
+    FIRST_VALUE(ventilation.starttime) OVER(PARTITION BY ventilation.stay_id, ventilation.ventilation_status ORDER BY ventilation.starttime) AS starttime,
+    FIRST_VALUE(ventilation.endtime) OVER(PARTITION BY ventilation.stay_id, ventilation.ventilation_status ORDER BY ventilation.starttime) AS endtime,
+    FIRST_VALUE(ventilation.ventilation_status) OVER(PARTITION BY ventilation.stay_id, ventilation.ventilation_status ORDER BY ventilation.starttime) AS ventilation_status
+FROM `physionet-data.mimiciv_derived.ventilation` ventilation
+LEFT JOIN `physionet-data.mimiciv_derived.first_day_weight` weight ON weight.stay_id = ventilation.stay_id
+WHERE ventilation.ventilation_status = 'InvasiveVent'
+    AND weight.weight IS NOT NULL
+    AND weight.weight > 10
+    AND weight.weight < 250;
+
+
+-- ---------------------------------------------------------------------------------------------
+-- 2. Cohort table. {criteria} is the query of section 1.
+-- ---------------------------------------------------------------------------------------------
+SELECT
+    icu.stay_id,
+    icu.gender,
+    icu.admission_age,
+    icu.hospital_expire_flag,
+    icu.los_icu,
+    icustays.first_careunit,
+    admissions.race,
+    admissions.insurance,
+    admissions.language,
+    admissions.admission_location,
+    patients.anchor_year_group,
+    height.height,
+    weight.weight
+FROM `physionet-data.mimiciv_derived.icustay_detail` icu
+INNER JOIN `physionet-data.mimiciv_hosp.admissions` admissions ON admissions.hadm_id = icu.hadm_id
+INNER JOIN `physionet-data.mimiciv_icu.icustays` icustays ON icustays.stay_id = icu.stay_id
+INNER JOIN `physionet-data.mimiciv_hosp.patients` patients ON patients.subject_id = admissions.subject_id
+LEFT JOIN `physionet-data.mimiciv_derived.first_day_height` height ON height.stay_id = icu.stay_id
+LEFT JOIN `physionet-data.mimiciv_derived.first_day_weight` weight ON weight.stay_id = icu.stay_id
+INNER JOIN ({criteria}) inclusion_criteria ON inclusion_criteria.stay_id = icu.stay_id;
+
+
+-- ---------------------------------------------------------------------------------------------
+-- 3a. Mouthcare care events -> proxy.pkl (one row per stay and care day)
+-- ---------------------------------------------------------------------------------------------
+WITH intubation AS (
+  SELECT DISTINCT
+    stay_id,
+    FIRST_VALUE(starttime) OVER(PARTITION BY stay_id ORDER BY starttime) AS intubation_time,
+    FIRST_VALUE(endtime) OVER(PARTITION BY stay_id ORDER BY starttime) AS extubation_time,
+    FIRST_VALUE(ventilation_status) OVER(PARTITION BY stay_id ORDER BY starttime) AS ventilation_status
+  FROM `physionet-data.mimiciv_derived.ventilation`
+  WHERE ventilation_status IN ('InvasiveVent')
 )
 SELECT
-    c.*,
-    s.sofa_24hours AS "SOFA",
-    s.respiration_24hours AS respiration,
-    s.cardiovascular_24hours AS cardiovascular,
-    s.liver_24hours AS liver,
-    s.coagulation_24hours AS coagulation,
-    s.renal_24hours AS renal,
-    s.cns_24hours AS cns,
-    COALESCE(cs.cmo_flag, 0) AS cmo_flag
-FROM cohort c
-INNER JOIN (SELECT DISTINCT stay_id FROM proxy_daily) pd
-    ON c.stay_id = pd.stay_id
-LEFT JOIN mimiciv_derived.first_day_sofa s
-    ON c.stay_id = s.stay_id
-LEFT JOIN code_status_cmo cs
-    ON c.stay_id = cs.stay_id
-ORDER BY c.subject_id, c.intime, c.stay_id;
+  stay_id,
+  day,
+  24/COUNT(day) AS average_item_interval,
+  COUNT(day) AS item_volume,
+  COUNT(DISTINCT caregiver_id) AS n_caregivers
+FROM (
+  SELECT
+    chartevents.stay_id,
+    chartevents.caregiver_id,
+    EXTRACT(DATE FROM intubation.intubation_time) AS intubation_date,
+    EXTRACT(DATE FROM intubation.extubation_time) AS extubation_date,
+    EXTRACT(DATE FROM chartevents.charttime) AS item_date,
+    DENSE_RANK() OVER(PARTITION BY chartevents.stay_id ORDER BY EXTRACT(DATE FROM chartevents.charttime)) AS day
+  FROM `physionet-data.mimiciv_icu.chartevents` chartevents
+  INNER JOIN intubation ON chartevents.stay_id = intubation.stay_id
+  WHERE itemid = 226168 AND value != 'Swab'
+    AND chartevents.charttime BETWEEN intubation.intubation_time AND intubation.extubation_time
+    AND EXTRACT(DATE FROM intubation.intubation_time) != EXTRACT(DATE FROM chartevents.charttime)
+    AND EXTRACT(DATE FROM intubation.extubation_time) != EXTRACT(DATE FROM chartevents.charttime))
+GROUP BY stay_id, day;
+
+
+-- ---------------------------------------------------------------------------------------------
+-- 3b. Turning care events -> proxy.pkl (identical except itemid 224082 and no value filter)
+-- ---------------------------------------------------------------------------------------------
+WITH intubation AS (
+  SELECT DISTINCT
+    stay_id,
+    FIRST_VALUE(starttime) OVER(PARTITION BY stay_id ORDER BY starttime) AS intubation_time,
+    FIRST_VALUE(endtime) OVER(PARTITION BY stay_id ORDER BY starttime) AS extubation_time,
+    FIRST_VALUE(ventilation_status) OVER(PARTITION BY stay_id ORDER BY starttime) AS ventilation_status
+  FROM `physionet-data.mimiciv_derived.ventilation`
+  WHERE ventilation_status IN ('InvasiveVent')
+)
+SELECT
+  stay_id,
+  day,
+  24/COUNT(day) AS average_item_interval,
+  COUNT(day) AS item_volume,
+  COUNT(DISTINCT caregiver_id) AS n_caregivers
+FROM (
+  SELECT
+    chartevents.stay_id,
+    chartevents.caregiver_id,
+    EXTRACT(DATE FROM intubation.intubation_time) AS intubation_date,
+    EXTRACT(DATE FROM intubation.extubation_time) AS extubation_date,
+    EXTRACT(DATE FROM chartevents.charttime) AS item_date,
+    DENSE_RANK() OVER(PARTITION BY chartevents.stay_id ORDER BY EXTRACT(DATE FROM chartevents.charttime)) AS day
+  FROM `physionet-data.mimiciv_icu.chartevents` chartevents
+  INNER JOIN intubation ON chartevents.stay_id = intubation.stay_id
+  WHERE itemid = 224082
+    AND chartevents.charttime BETWEEN intubation.intubation_time AND intubation.extubation_time
+    AND EXTRACT(DATE FROM intubation.intubation_time) != EXTRACT(DATE FROM chartevents.charttime)
+    AND EXTRACT(DATE FROM intubation.extubation_time) != EXTRACT(DATE FROM chartevents.charttime))
+GROUP BY stay_id, day;
+
+-- Predictor tables (SOFA, vitals, laboratory, GCS, comorbidities) were extracted with
+-- dpsdc/procedures/baselines/*.sql of the same package.

@@ -19,6 +19,22 @@ Code and publication figures for *Fairness audits of ICU mortality models by car
 - **Residual shared gap:** After removing repeat stays and stratifying care quartiles within calendar era or hospital, no meaningful care-specific reference-model excess remains, while a modest gap shared by both models persists for mouthcare (0.076 AUROC, 95% CI 0.019-0.134) and pain reassessment (0.040 AUROC, 95% CI 0.004-0.076).
 - **Demographic audits and equivalence:** Race audits rarely established equivalence within +-0.05 AUROC because of subgroup sample sizes, highlighting the need for equivalence testing alongside confounding-controlled non-demographic audits.
 
+### Code that produced the reported results
+
+Every number, table and figure in the manuscript was produced by **`main/revision_analysis.ipynb`**, which uses the functions in `src/` (`carepheno.py`, `stats.py`, `robustness.py`). Its outputs, with the recorded cell outputs, are in:
+
+| Folder | Content |
+|---|---|
+| `results/revision_2026-12-09/` | Primary results: all MIMIC-IV and eICU-CRD specifications (Tables 2 and S1-S7, Figures 2-3), with `REPORT.md`. |
+| `results/revision_2026-12-10/` | Table 1, Figure 1 (study design) and the final Figure 2. |
+| `results/revision_2026-12-11/` | Sensitivity analysis counting all oral care entries, including swabs (see its `README.md`). |
+
+Data extraction:
+- **MIMIC-IV:** `sql/mimic_extraction.sql`, the queries of the Care Phenotypes study package [dpsdc](https://github.com/jhn-nt/dpsdc) that produced the extracts (mouthcare: Oral Care entries other than swab; turning: Turn entries; first invasive ventilation episode, calendar days, intubation and extubation days excluded).
+- **eICU-CRD:** `sql/eicu_extraction.sql` (BigQuery), which produces `data/eicu/eicu_cohort.csv`, `eicu_glucose_daily.csv`, `eicu_pain_daily.csv` and `eicu_insulin.csv`.
+
+The command-line pipeline in `scripts/` re-implements the same analyses. It has not yet been checked against the results above; until it is, `main/revision_analysis.ipynb` is the reference.
+
 ### Reproduce
 
 Full installation, offline figure regeneration, CLI pipeline commands, and PhysioNet dataset setup live in [`REPRODUCIBILITY.md`](REPRODUCIBILITY.md). No patient-level data are redistributed here (see [`data/README.md`](data/README.md)).
