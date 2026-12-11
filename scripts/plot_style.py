@@ -363,6 +363,12 @@ def plot_spec_forest(
     offset = 0.16
     added_ref = False
     added_conv = False
+    has_controls = any(
+        "control" in str(s).lower()
+        for _, _, df in panels
+        for s in df["spec"].tolist()
+    )
+    ref_label = "Reference model (Q1-trained, unless control)" if has_controls else "Reference model (Q1-trained)"
 
     for idx, (letter, title, df) in enumerate(panels):
         ax = axes[idx]
@@ -398,7 +404,7 @@ def plot_spec_forest(
                     markersize=6.0,
                     lw=2.1,
                     capsize=0,
-                    label="Reference model (Q1-trained, unless control)" if not added_ref else None,
+                    label=ref_label if not added_ref else None,
                     zorder=3,
                 )
                 added_ref = True
@@ -427,8 +433,18 @@ def plot_spec_forest(
         if has_p:
             lo_x, hi_x = ax.get_xlim()
             span = hi_x - lo_x
-            ax.set_xlim(lo_x, hi_x + 0.28 * span)
-            text_x = hi_x + 0.25 * span
+            ax.set_xlim(lo_x, hi_x + 0.30 * span)
+            text_x = hi_x + 0.27 * span
+            ax.text(
+                text_x,
+                n_rows - 0.50,
+                "P (ref vs conv)",
+                ha="right",
+                va="bottom",
+                fontsize=8.3,
+                fontweight="bold",
+                color="#444444",
+            )
             for r_i, row in enumerate(df.itertuples(index=False)):
                 p_val = getattr(row, "slope_p", None)
                 if pd.notna(p_val) and str(p_val).strip():
@@ -442,7 +458,7 @@ def plot_spec_forest(
                         color="#333333",
                     )
 
-        ax.set_ylim(-0.60, n_rows - 0.40)
+        ax.set_ylim(-0.60, n_rows - 0.25)
         ax.set_title(f"{letter}. {title}", loc="left", fontweight="bold", pad=8)
         ax.set_xlabel("AUROC gap, Q1 minus Q4\n(\u2190 Q4 higher  |  Q1 higher \u2192)")
 
@@ -535,6 +551,340 @@ def plot_tost_comparison(
         ncol=3,
         frameon=False,
     )
+    fig.tight_layout()
+    paths = save_pub_figure(fig, out_dir, stem, dpi=300, formats=formats)
+    plt.close(fig)
+    return paths
+
+
+DEFAULT_HEATMAP_FEATURES: Tuple[Tuple[str, str], ...] = (
+    ("hospital_expire_flag", "Mortality %"),
+    ("SOFA", "SOFA (mean)"),
+    ("average_item_interval", "Interval (h)"),
+    ("gcs_min", "GCS min"),
+    ("mbp_mean", "MAP mean"),
+    ("creatinine_max", "Creatinine max"),
+    ("respiration", "SOFA resp."),
+    ("heart_rate_mean", "Heart rate mean"),
+    ("temperature_mean", "Temp. mean"),
+)
+
+
+def plot_cohort_feature_heatmaps(
+    df: pd.DataFrame,
+    care: str,
+    out_dir: str,
+    stem: str,
+    severity_col: str = "severity",
+    quartile_col: str = "quartile",
+    features: Sequence[Tuple[str, str]] = DEFAULT_HEATMAP_FEATURES,
+    formats: Sequence[str] = ("png", "pdf"),
+) -> List[str]:
+    """3-panel Low/Medium/High SOFA x Q1-Q4 feature & mortality heatmap (Extended Data Fig 1A)."""
+    apply_publication_style()
+    quartiles = ["Q1", "Q2", "Q3", "Q4"]
+    sev_specs = [
+        ("Low", "Low Severity (SOFA 0-6)", "Greens", "#1E7D4B"),
+        ("Medium", "Medium Severity (SOFA 7-11)", "Oranges", "#B96B00"),
+        ("High", "High Severity (SOFA \u226512)", "Reds", "#9E2A2B"),
+    ]
+    avail = [(col, lab) for col, lab in features if col in df.columns]
+    if not avail:
+        return []
+
+    # Compute raw matrices across all three strata first so row normalization is
+    # faithful across severity regimes (no artificial stretching of flat features)
+    raw_by_sev: Dict[str, np.ndarray] = {}
+    for sev, _, _, _ in sev_specs:
+        sub = df[df[severity_col] == sev]
+        mat = np.full((len(avail), 4), np.nan, dtype=float)
+        for r_i, (col, _) in enumerate(avail):
+            for c_i, q in enumerate(quartiles):
+                qs = pd.to_numeric(sub[sub[quartile_col] == q][col], errors="coerce").dropna()
+                if len(qs):
+                    mat[r_i, c_i] = float(qs.mean()) * (100.0 if col == "hospital_expire_flag" else 1.0)
+        raw_by_sev[sev] = mat
+
+    row_bounds: List[Tuple[float, float]] = []
+    for r_i in range(len(avail)):
+        all_vals = np.concatenate([raw_by_sev[sev][r_i] for sev, _, _, _ in sev_specs])
+        finite = all_vals[np.isfinite(all_vals)]
+        if len(finite) and (float(finite.max()) - float(finite.min())) > 1e-9:
+            row_bounds.append((float(finite.min()), float(finite.max())))
+        else:
+            row_bounds.append((0.0, 1.0))
+
+    fig, axes = plt.subplots(1, 3, figsize=(14.8, max(5.0, 0.56 * len(avail) + 1.5)))
+    for ax, (sev, title, cmap, badge_col) in zip(axes, sev_specs):
+        raw_mat = raw_by_sev[sev]
+        norm_mat = np.full((len(avail), 4), 0.12, dtype=float)
+        for r_i, (lo_v, hi_v) in enumerate(row_bounds):
+            span = max(hi_v - lo_v, 1e-9)
+            for c_i in range(4):
+                v = raw_mat[r_i, c_i]
+                if np.isfinite(v):
+                    norm_mat[r_i, c_i] = 0.08 + 0.84 * (v - lo_v) / span
+
+        ax.imshow(norm_mat, cmap=cmap, aspect="auto", vmin=0.0, vmax=1.0)
+        ax.set_xticks(np.arange(-0.5, 4, 1), minor=True)
+        ax.set_yticks(np.arange(-0.5, len(avail), 1), minor=True)
+        ax.grid(which="minor", color="white", linestyle="-", linewidth=1.2)
+        ax.tick_params(which="minor", bottom=False, left=False)
+        for r_i in range(len(avail)):
+            for c_i in range(4):
+                v = raw_mat[r_i, c_i]
+                if not np.isfinite(v):
+                    txt = "-"
+                elif avail[r_i][0] == "hospital_expire_flag":
+                    txt = f"{v:.1f}"
+                else:
+                    txt = f"{v:.2f}"
+                txt_col = "white" if norm_mat[r_i, c_i] > 0.65 else "#111111"
+                ax.text(c_i, r_i, txt, ha="center", va="center", fontsize=8.8, fontweight="bold", color=txt_col)
+
+        ax.set_xticks(range(4))
+        ax.set_xticklabels(quartiles)
+        ax.set_xlabel("Quartile (Q1 = most frequent care)")
+        ax.set_yticks(range(len(avail)))
+        ax.set_yticklabels([lab for _, lab in avail], fontsize=9.0)
+        ax.set_title(
+            title,
+            fontsize=10.0,
+            fontweight="bold",
+            color="white",
+            pad=10,
+            bbox=dict(boxstyle="round,pad=0.35", facecolor=badge_col, edgecolor="#222222", lw=0.8),
+        )
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+
+    fig.suptitle(f"{care}: cohort clinical characteristics across SOFA strata and care quartiles", fontweight="bold", y=1.02)
+    fig.tight_layout()
+    paths = save_pub_figure(fig, out_dir, stem, dpi=300, formats=formats)
+    plt.close(fig)
+    return paths
+
+
+def plot_care_interval_distributions(
+    df: pd.DataFrame,
+    care: str,
+    out_dir: str,
+    stem: str,
+    severity_col: str = "severity",
+    freq_col: str = "average_item_interval",
+    log_x: bool = False,
+    formats: Sequence[str] = ("png", "pdf"),
+) -> List[str]:
+    """3-panel Low/Medium/High care-interval histograms with quartile cutoffs (Extended Data Fig 1B)."""
+    apply_publication_style()
+    sev_specs = [
+        ("Low", "Low Severity", "#2A9D8F", "#1E7D4B"),
+        ("Medium", "Medium Severity", "#E69F00", "#B96B00"),
+        ("High", "High Severity", "#D55E00", "#9E2A2B"),
+    ]
+    fig, axes = plt.subplots(1, 3, figsize=(14.6, 4.5))
+    cut_cols = ("#0072B2", "#7B2CBF", "#D55E00")
+    cut_names = ("Q1|Q2", "Q2|Q3", "Q3|Q4")
+
+    for ax, (sev, label, bar_col, badge_col) in zip(axes, sev_specs):
+        ax.set_facecolor("#FAFAFA")
+        vals = pd.to_numeric(df[df[severity_col] == sev][freq_col], errors="coerce").dropna().values
+        if len(vals) == 0:
+            ax.text(0.5, 0.5, "No data", ha="center", va="center", transform=ax.transAxes)
+            continue
+        if log_x:
+            pos = vals[vals > 0]
+            bins = np.geomspace(max(pos.min(), 0.2), max(pos.max(), 1.0), 30)
+            ax.hist(pos, bins=bins, color=bar_col, alpha=0.72, edgecolor="white", lw=0.45)
+            ax.set_xscale("log")
+        else:
+            ax.hist(vals, bins=36, color=bar_col, alpha=0.72, edgecolor="white", lw=0.45)
+
+        q25, q50, q75 = np.percentile(vals, [25, 50, 75])
+        ymax = ax.get_ylim()[1]
+        ax.set_ylim(0, ymax * 1.22)
+        ymax_adj = ax.get_ylim()[1]
+        for idx_q, (qv, cname, ccol) in enumerate(zip((q25, q50, q75), cut_names, cut_cols)):
+            ax.axvline(qv, color=ccol, ls="--", lw=1.45, zorder=3)
+            y_lab = ymax_adj * (0.91 - 0.14 * idx_q)
+            ax.text(
+                qv,
+                y_lab,
+                f"{cname}\n{qv:.2f}h",
+                ha="center",
+                va="center",
+                fontsize=7.6,
+                fontweight="bold",
+                color=ccol,
+                bbox=dict(boxstyle="round,pad=0.22", facecolor="white", edgecolor=ccol, alpha=0.95, lw=0.85),
+                zorder=4,
+            )
+
+        stats_txt = (
+            f"Mean = {vals.mean():.2f}h\n"
+            f"Median = {q50:.2f}h\n"
+            f"IQR = {q25:.2f}-{q75:.2f}h"
+        )
+        ax.text(
+            0.98,
+            0.97,
+            stats_txt,
+            transform=ax.transAxes,
+            ha="right",
+            va="top",
+            fontsize=7.8,
+            bbox=dict(boxstyle="round,pad=0.32", facecolor="white", edgecolor="#BBBBBB", alpha=0.95),
+            zorder=5,
+        )
+        ax.yaxis.grid(True, linestyle=":", alpha=0.45, color="#999999")
+        ax.set_xlabel("Mean inter-event interval (hours)")
+        ax.set_ylabel("Patient count")
+        ax.set_title(
+            f"{label} (n={len(vals):,})",
+            fontsize=10.0,
+            fontweight="bold",
+            color="white",
+            pad=10,
+            bbox=dict(boxstyle="round,pad=0.35", facecolor=badge_col, edgecolor="#222222", lw=0.8),
+        )
+
+    fig.suptitle(f"{care}: care-interval distributions and quartile cutoffs by SOFA stratum", fontweight="bold", y=1.03)
+    fig.tight_layout()
+    paths = save_pub_figure(fig, out_dir, stem, dpi=300, formats=formats)
+    plt.close(fig)
+    return paths
+
+
+def plot_cohort_counts_mortality_heatmaps(
+    df: pd.DataFrame,
+    care: str,
+    out_dir: str,
+    stem: str,
+    severity_col: str = "severity",
+    quartile_col: str = "quartile",
+    mortality_col: str = "hospital_expire_flag",
+    formats: Sequence[str] = ("png", "pdf"),
+) -> List[str]:
+    """2-panel Patient Count (N) and In-Hospital Mortality Rate heatmaps (Extended Data Fig 1C)."""
+    apply_publication_style()
+    sevs = ["Low", "Medium", "High"]
+    quartiles = ["Q1", "Q2", "Q3", "Q4"]
+    counts = np.zeros((3, 4), dtype=int)
+    morts = np.full((3, 4), np.nan, dtype=float)
+
+    for r_i, sev in enumerate(sevs):
+        for c_i, q in enumerate(quartiles):
+            sub = df[(df[severity_col] == sev) & (df[quartile_col] == q)]
+            counts[r_i, c_i] = len(sub)
+            if len(sub):
+                morts[r_i, c_i] = float(sub[mortality_col].mean())
+
+    fig, (axL, axR) = plt.subplots(1, 2, figsize=(12.2, 4.3))
+    imL = axL.imshow(counts, cmap="Blues", aspect="auto", vmin=0, vmax=max(int(counts.max()), 1))
+    axL.set_xticks(np.arange(-0.5, 4, 1), minor=True)
+    axL.set_yticks(np.arange(-0.5, 3, 1), minor=True)
+    axL.grid(which="minor", color="white", linestyle="-", linewidth=1.2)
+    axL.tick_params(which="minor", bottom=False, left=False)
+    cbL = fig.colorbar(imL, ax=axL, fraction=0.046, pad=0.04)
+    cbL.set_label("Patients (N)")
+    for r_i in range(3):
+        for c_i in range(4):
+            v = counts[r_i, c_i]
+            txt_col = "white" if v > 0.55 * max(int(counts.max()), 1) else "#111111"
+            axL.text(c_i, r_i, f"{v:,}", ha="center", va="center", fontsize=10.0, fontweight="bold", color=txt_col)
+    axL.set_xticks(range(4))
+    axL.set_xticklabels(["Q1\n(most freq)", "Q2", "Q3", "Q4\n(least freq)"])
+    axL.set_yticks(range(3))
+    axL.set_yticklabels(sevs)
+    axL.set_xlabel("Care frequency quartile")
+    axL.set_title("A. Patient Count (N)", loc="left", fontweight="bold")
+
+    imR = axR.imshow(morts, cmap="Reds", aspect="auto", vmin=0.0, vmax=0.65)
+    axR.set_xticks(np.arange(-0.5, 4, 1), minor=True)
+    axR.set_yticks(np.arange(-0.5, 3, 1), minor=True)
+    axR.grid(which="minor", color="white", linestyle="-", linewidth=1.2)
+    axR.tick_params(which="minor", bottom=False, left=False)
+    cbR = fig.colorbar(imR, ax=axR, fraction=0.046, pad=0.04)
+    cbR.set_label("In-hospital mortality rate")
+    for r_i in range(3):
+        for c_i in range(4):
+            v = morts[r_i, c_i]
+            txt = f"{v*100:.1f}%" if np.isfinite(v) else "-"
+            txt_col = "white" if (np.isfinite(v) and v > 0.36) else "#111111"
+            axR.text(c_i, r_i, txt, ha="center", va="center", fontsize=10.0, fontweight="bold", color=txt_col)
+    axR.set_xticks(range(4))
+    axR.set_xticklabels(["Q1\n(most freq)", "Q2", "Q3", "Q4\n(least freq)"])
+    axR.set_yticks(range(3))
+    axR.set_yticklabels(sevs)
+    axR.set_xlabel("Care frequency quartile")
+    axR.set_title("B. In-Hospital Mortality Rate", loc="left", fontweight="bold")
+
+    fig.suptitle(f"{care}: sample size and mortality balance across SOFA strata and quartiles", fontweight="bold", y=1.02)
+    fig.tight_layout()
+    paths = save_pub_figure(fig, out_dir, stem, dpi=300, formats=formats)
+    plt.close(fig)
+    return paths
+
+
+def plot_v2_cohort_overview(
+    out_dir: str,
+    stem: str = "fig_s1_cohort_overview",
+    formats: Sequence[str] = ("png", "pdf"),
+) -> List[str]:
+    """2-panel visual overview of the four deduplicated Table 1 analytic cohorts (zero patient data)."""
+    apply_publication_style()
+    fig, (axL, axR) = plt.subplots(1, 2, figsize=(12.6, 4.6))
+
+    # Panel A: MIMIC-IV v3.1 SOFA stratum breakdown (Table 1 exact counts)
+    strata = ["Low\n(SOFA 0-6)", "Medium\n(SOFA 7-11)", "High\n(SOFA \u226512)"]
+    mc_counts = [3556, 2947, 1268]
+    turn_counts = [3631, 3006, 1306]
+    x = np.arange(len(strata))
+    w = 0.35
+    b1 = axL.bar(x - w / 2, mc_counts, width=w, color="#0072B2", label="Mouthcare (n = 7,771)")
+    b2 = axL.bar(x + w / 2, turn_counts, width=w, color="#56B4E9", label="Turning (n = 7,943)")
+    for bars in (b1, b2):
+        for bar in bars:
+            h = bar.get_height()
+            axL.text(bar.get_x() + bar.get_width() / 2, h + 65, f"{int(h):,}", ha="center", va="bottom", fontsize=8.8, fontweight="bold")
+    axL.set_xticks(x)
+    axL.set_xticklabels(strata)
+    axL.set_ylabel("Unique patients (first eligible stay)")
+    axL.set_ylim(0, 4250)
+    axL.yaxis.grid(True, linestyle=":", alpha=0.45, color="#999999")
+    axL.set_title("A. MIMIC-IV v3.1 severity strata (2008-2019)", loc="left", fontweight="bold")
+    axL.legend(frameon=False, loc="upper right")
+
+    # Panel B: All four cohorts sample size and in-hospital mortality (Table 1 exact values)
+    cohorts = [
+        "MIMIC-IV\nMouthcare\n(1 hosp.)",
+        "MIMIC-IV\nTurning\n(1 hosp.)",
+        "eICU-CRD\nGlycemic\n(188 hosp.)",
+        "eICU-CRD\nPain\n(94 hosp.)",
+    ]
+    morts = [28.5, 28.7, 13.2, 8.9]
+    totals = [7771, 7943, 49893, 18428]
+    cols = ["#0072B2", "#56B4E9", "#E69F00", "#D55E00"]
+    xr = np.arange(len(cohorts))
+    bars_r = axR.bar(xr, morts, width=0.55, color=cols)
+    for bar, m_pct, n_tot in zip(bars_r, morts, totals):
+        axR.text(
+            bar.get_x() + bar.get_width() / 2,
+            m_pct + 0.7,
+            f"{m_pct:.1f}%\n(n={n_tot:,})",
+            ha="center",
+            va="bottom",
+            fontsize=8.6,
+            fontweight="bold",
+        )
+    axR.set_xticks(xr)
+    axR.set_xticklabels(cohorts)
+    axR.set_ylabel("In-hospital mortality (%)")
+    axR.set_ylim(0, 35.5)
+    axR.yaxis.grid(True, linestyle=":", alpha=0.45, color="#999999")
+    axR.set_title("B. Analytic cohorts and mortality rates", loc="left", fontweight="bold")
+
+    fig.suptitle("Analytic cohorts across MIMIC-IV v3.1 and eICU-CRD v2.0 (first eligible stay per patient)", fontweight="bold", y=1.02)
     fig.tight_layout()
     paths = save_pub_figure(fig, out_dir, stem, dpi=300, formats=formats)
     plt.close(fig)

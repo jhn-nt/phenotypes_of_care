@@ -54,6 +54,9 @@ from scripts.plot_style import (  # noqa: E402
     Q_COLOURS,
     RACE_COLOURS,
     apply_publication_style,
+    plot_care_interval_distributions,
+    plot_cohort_counts_mortality_heatmaps,
+    plot_cohort_feature_heatmaps,
     plot_tost_comparison,
     save_pub_figure,
 )
@@ -850,6 +853,41 @@ def plot_mimic_figures(
                     formats=("png", "pdf"),
                 )
             )
+
+    # 5. Extended Data Figure 1 cohort descriptive figures (feature heatmaps,
+    #    care-interval distributions with quartile cutoffs, counts & mortality)
+    for care, df_care in cohorts.items():
+        if df_care.empty:
+            continue
+        care_slug = care.lower()
+        saved_all.extend(
+            plot_cohort_feature_heatmaps(
+                df_care,
+                care=care,
+                out_dir=fig_dir,
+                stem=f"mimic_s1_feature_heatmaps_{care_slug}",
+                formats=("png", "pdf"),
+            )
+        )
+        saved_all.extend(
+            plot_care_interval_distributions(
+                df_care,
+                care=care,
+                out_dir=fig_dir,
+                stem=f"mimic_s1_interval_dist_{care_slug}",
+                log_x=(care_slug == "turning"),
+                formats=("png", "pdf"),
+            )
+        )
+        saved_all.extend(
+            plot_cohort_counts_mortality_heatmaps(
+                df_care,
+                care=care,
+                out_dir=fig_dir,
+                stem=f"mimic_s1_counts_mortality_{care_slug}",
+                formats=("png", "pdf"),
+            )
+        )
 
     return saved_all
 

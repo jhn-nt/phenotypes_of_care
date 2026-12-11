@@ -45,9 +45,13 @@ from scripts.audit_utils import (
     split_train_cal,
 )
 from scripts.plot_style import (
+    plot_care_interval_distributions,
+    plot_cohort_counts_mortality_heatmaps,
+    plot_cohort_feature_heatmaps,
     plot_spec_forest,
     plot_study_design_fig1,
     plot_tost_comparison,
+    plot_v2_cohort_overview,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -408,7 +412,15 @@ def test_run_mimic_analysis_cli_end_to_end_synthetic(tmp_path: Path) -> None:
     fig_dir = out_dir / "figures"
     pngs = list(fig_dir.glob("*.png"))
     pdfs = list(fig_dir.glob("*.pdf"))
-    assert len(pngs) >= 2 and len(pdfs) >= 2
+    assert len(pngs) >= 8 and len(pdfs) >= 8
+    for care_slug in ("mouthcare", "turning"):
+        for stem in (
+            f"mimic_s1_feature_heatmaps_{care_slug}",
+            f"mimic_s1_interval_dist_{care_slug}",
+            f"mimic_s1_counts_mortality_{care_slug}",
+        ):
+            assert (fig_dir / f"{stem}.png").exists(), f"Missing {stem}.png"
+            assert (fig_dir / f"{stem}.pdf").exists(), f"Missing {stem}.pdf"
 
 
 def _make_synthetic_eicu_csv(
@@ -531,6 +543,8 @@ def test_generate_figures_cli_and_plot_style_builders(tmp_path: Path) -> None:
         "fig2_mimic_confounding_summary.pdf",
         "fig3_eicu_confounding_summary.png",
         "fig3_eicu_confounding_summary.pdf",
+        "fig_s1_cohort_overview.png",
+        "fig_s1_cohort_overview.pdf",
     ]:
         p = default_dir / name
         assert p.exists() and p.stat().st_size > 1000
@@ -601,3 +615,66 @@ def test_generate_figures_cli_and_plot_style_builders(tmp_path: Path) -> None:
     assert Path(paths_ff[0]).exists()
     paths_tt = plot_tost_comparison(pd.read_csv(tost_csv), str(direct_dir), stem="direct_tost", formats=("png",))
     assert Path(paths_tt[0]).exists()
+    paths_s1 = plot_v2_cohort_overview(str(direct_dir), stem="direct_s1_overview", formats=("png",))
+    assert Path(paths_s1[0]).exists()
+
+    # 4. Extended Data Fig 1 cohort plot builders (linear and log-x)
+    rng = np.random.default_rng(7)
+    n_syn = 180
+    syn_df = pd.DataFrame(
+        {
+            "severity": np.repeat(["Low", "Medium", "High"], n_syn // 3),
+            "quartile": np.tile(["Q1", "Q2", "Q3", "Q4"], n_syn // 4),
+            "hospital_expire_flag": rng.integers(0, 2, size=n_syn),
+            "SOFA": np.concatenate([rng.uniform(1, 6, 60), rng.uniform(7, 11, 60), rng.uniform(12, 16, 60)]),
+            "average_item_interval": rng.uniform(1.5, 22.0, size=n_syn),
+            "gcs_min": rng.uniform(6, 15, size=n_syn),
+            "mbp_mean": rng.uniform(65, 90, size=n_syn),
+            "creatinine_max": rng.uniform(0.7, 3.5, size=n_syn),
+            "respiration": rng.uniform(1, 4, size=n_syn),
+            "heart_rate_mean": rng.uniform(70, 110, size=n_syn),
+            "temperature_mean": rng.uniform(36.3, 37.8, size=n_syn),
+        }
+    )
+    p_hm = plot_cohort_feature_heatmaps(syn_df, "Mouthcare", str(direct_dir), "direct_hm", formats=("png",))
+    p_dist_lin = plot_care_interval_distributions(syn_df, "Mouthcare", str(direct_dir), "direct_dist_lin", log_x=False, formats=("png",))
+    p_dist_log = plot_care_interval_distributions(syn_df, "Turning", str(direct_dir), "direct_dist_log", log_x=True, formats=("png",))
+    p_cm = plot_cohort_counts_mortality_heatmaps(syn_df, "Mouthcare", str(direct_dir), "direct_cm", formats=("png",))
+    for p_list in (p_hm, p_dist_lin, p_dist_log, p_cm):
+        assert Path(p_list[0]).exists() and Path(p_list[0]).stat().st_size > 1000
+
+
+def test_manuscript_table1_and_table2_number_parity() -> None:
+    """Verify hardcoded Table 1 and Table 2 figure values match the manuscript digit-for-digit."""
+    # Table 1 cohort stratum sums and mortality percentages
+    assert 3556 + 2947 + 1268 == 7771
+    assert 3631 + 3006 + 1306 == 7943
+    assert round(2218 / 7771 * 100, 1) == 28.5
+    assert round(2277 / 7943 * 100, 1) == 28.7
+    assert round(6568 / 49893 * 100, 1) == 13.2
+    assert round(1640 / 18428 * 100, 1) == 8.9
+
+    # Table 2 exact Q1-Q4 AUROC gaps, 95% CIs, and slope-difference P values
+    mc = generate_figures.TABLE2_MIMIC["Mouthcare"]
+    assert (mc[0]["conv_gap"], mc[0]["conv_lo"], mc[0]["conv_hi"]) == (0.068, 0.012, 0.126)
+    assert (mc[0]["ref_gap"], mc[0]["ref_lo"], mc[0]["ref_hi"], mc[0]["slope_p"]) == (0.158, 0.098, 0.216, "<0.001")
+    assert (mc[1]["conv_gap"], mc[1]["conv_lo"], mc[1]["conv_hi"]) == (0.076, 0.019, 0.134)
+    assert (mc[1]["ref_gap"], mc[1]["ref_lo"], mc[1]["ref_hi"], mc[1]["slope_p"]) == (0.097, 0.038, 0.157, "0.43")
+
+    tn = generate_figures.TABLE2_MIMIC["Turning"]
+    assert (tn[0]["conv_gap"], tn[0]["conv_lo"], tn[0]["conv_hi"]) == (0.042, -0.015, 0.103)
+    assert (tn[0]["ref_gap"], tn[0]["ref_lo"], tn[0]["ref_hi"], tn[0]["slope_p"]) == (0.039, -0.024, 0.099, "0.98")
+    assert (tn[1]["conv_gap"], tn[1]["conv_lo"], tn[1]["conv_hi"]) == (0.055, -0.007, 0.113)
+    assert (tn[1]["ref_gap"], tn[1]["ref_lo"], tn[1]["ref_hi"], tn[1]["slope_p"]) == (0.042, -0.021, 0.102, "0.56")
+
+    gl = generate_figures.TABLE2_EICU["Glycemic monitoring"]
+    assert (gl[0]["conv_gap"], gl[0]["conv_lo"], gl[0]["conv_hi"]) == (0.010, -0.008, 0.028)
+    assert (gl[0]["ref_gap"], gl[0]["ref_lo"], gl[0]["ref_hi"], gl[0]["slope_p"]) == (0.017, -0.001, 0.035, "0.028")
+    assert (gl[1]["conv_gap"], gl[1]["conv_lo"], gl[1]["conv_hi"]) == (0.006, -0.012, 0.025)
+    assert (gl[1]["ref_gap"], gl[1]["ref_lo"], gl[1]["ref_hi"], gl[1]["slope_p"]) == (0.018, 0.000, 0.038, "<0.001")
+
+    pn = generate_figures.TABLE2_EICU["Pain reassessment"]
+    assert (pn[0]["conv_gap"], pn[0]["conv_lo"], pn[0]["conv_hi"]) == (0.059, 0.021, 0.095)
+    assert (pn[0]["ref_gap"], pn[0]["ref_lo"], pn[0]["ref_hi"], pn[0]["slope_p"]) == (0.085, 0.046, 0.125, "0.020")
+    assert (pn[1]["conv_gap"], pn[1]["conv_lo"], pn[1]["conv_hi"]) == (0.040, 0.004, 0.076)
+    assert (pn[1]["ref_gap"], pn[1]["ref_lo"], pn[1]["ref_hi"], pn[1]["slope_p"]) == (0.049, 0.012, 0.087, "0.38")

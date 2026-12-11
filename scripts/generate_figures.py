@@ -7,6 +7,8 @@ Default invocation requires zero patient data and reproduces:
   before and after calendar-era stratification.
 - fig3_eicu_confounding_summary.{png,pdf}: eICU-CRD Table 2 Q1-Q4 AUROC gaps
   before and after hospital stratification.
+- fig_s1_cohort_overview.{png,pdf}: Supplementary Figure S1 overview of the
+  four deduplicated Table 1 analytic cohorts and mortality rates.
 
 Optional CSV inputs render the full multi-specification and TOST figures:
 - --mimic-spec-csv: full MIMIC-IV specification forest (fig2_mimic_specifications).
@@ -36,6 +38,7 @@ from scripts.plot_style import (  # noqa: E402
     plot_spec_forest,
     plot_study_design_fig1,
     plot_tost_comparison,
+    plot_v2_cohort_overview,
 )
 
 # Exact aggregate summary values from Manuscript Table 2 (first stay per patient, 20 CV seeds)
@@ -225,7 +228,7 @@ def generate_all_figures(
                     stem="fig2_mimic_confounding_summary",
                     primary_label=TABLE2_MIMIC_PRIMARY_LABEL,
                     xlim=(-0.05, 0.24),
-                    suptitle="MIMIC-IV Table 2: Q1-minus-Q4 AUROC gap before and after era adjustment",
+                    suptitle="MIMIC-IV: Q1-minus-Q4 AUROC gap before and after calendar-era adjustment",
                     formats=formats,
                 )
             )
@@ -255,10 +258,19 @@ def generate_all_figures(
                     stem="fig3_eicu_confounding_summary",
                     primary_label=TABLE2_EICU_PRIMARY_LABEL,
                     xlim=(-0.03, 0.15),
-                    suptitle="eICU-CRD Table 2: Q1-minus-Q4 AUROC gap before and after hospital adjustment",
+                    suptitle="eICU-CRD: Q1-minus-Q4 AUROC gap before and after hospital adjustment",
                     formats=formats,
                 )
             )
+
+    if run_all or "figs1" in selected:
+        saved.extend(
+            plot_v2_cohort_overview(
+                out_dir=out_dir,
+                stem="fig_s1_cohort_overview",
+                formats=formats,
+            )
+        )
 
     if (run_all or "fig4" in selected) and tost_csv:
         tost_df = pd.read_csv(tost_csv)
@@ -322,7 +334,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--only",
         default="all",
-        help="Comma-separated subset of figures to build: all, fig1, fig2, fig3, fig4.",
+        help="Comma-separated subset of figures to build: all, fig1, fig2, fig3, figs1, fig4.",
     )
     return parser
 

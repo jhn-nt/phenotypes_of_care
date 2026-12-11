@@ -1,8 +1,8 @@
 """Shared statistical, deduplication, calibration, and audit utilities.
 
-Used by both MIMIC-IV and eICU-CRD notebooks to keep cohort handling,
-held-out Platt calibration, ECE calculation, permutation tests, and TOST
-equivalence testing consistent and reproducible across analyses.
+Used by the standalone MIMIC-IV and eICU-CRD CLI pipelines to keep cohort
+handling, held-out Platt calibration, ECE calculation, permutation tests,
+and TOST equivalence testing consistent and reproducible across analyses.
 """
 
 from __future__ import annotations
