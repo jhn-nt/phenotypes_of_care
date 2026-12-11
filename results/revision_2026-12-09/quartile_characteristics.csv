@@ -1,0 +1,175 @@
+Care,Severity,Variable,Q1,Q2,Q3,Q4,P
+Mouthcare,Low,N,889,889,889,889,
+Mouthcare,Low,"Care interval (h), median (IQR)",5.4 (4.3-6.3),10.0 (8.6-12.0),13.4 (12.0-15.0),21.6 (18.0-24.0),<0.001
+Mouthcare,Low,"SOFA, median (IQR)",4.0 (2.0-5.0),4.0 (2.0-5.0),4.0 (2.0-5.0),4.0 (2.0-5.0),0.805
+Mouthcare,Low,"Age (years), median (IQR)",64.0 (51.0-74.0),64.0 (51.0-74.0),63.0 (50.0-76.0),67.0 (55.0-77.0),<0.001
+Mouthcare,Low,"Female, %",42.5,41.2,44.1,49.3,0.004
+Mouthcare,Low,"Charlson index, median (IQR)",4.0 (2.0-6.0),4.0 (2.0-6.0),4.0 (2.0-6.0),5.0 (3.0-7.0),<0.001
+Mouthcare,Low,"ICU length of stay (days), median (IQR)",7.0 (4.2-12.7),6.8 (4.2-11.7),8.0 (4.9-12.8),6.7 (4.1-11.8),<0.001
+Mouthcare,Low,"Caregivers documenting per day, median (IQR)",2.4 (2.0-3.0),2.0 (2.0-2.0),1.8 (1.6-2.0),1.0 (1.0-1.4),<0.001
+Mouthcare,Low,"Missing predictors (% of 35), median (IQR)",5.7 (0.0-14.3),8.6 (0.0-14.3),8.6 (0.0-14.3),5.7 (0.0-14.3),0.044
+Mouthcare,Low,"In-hospital mortality, %",22.6,22.2,21.0,23.3,0.711
+Mouthcare,Low,"Died within 72 h of ICU admission, %",4.7,3.7,2.2,2.9,0.027
+Mouthcare,Low,"Hours from ICU admission to death (decedents), median (IQR)",189 (86-330),171 (94-298),187 (110-315),199 (116-349),0.303
+Mouthcare,Low,"Unit: MICU, %",16.8,16.9,18.2,22.8,0.003
+Mouthcare,Low,"Unit: SICU, %",23.3,28.3,25.5,21.3,0.004
+Mouthcare,Low,"Unit: TSICU, %",22.5,30.5,31.4,13.9,<0.001
+Mouthcare,Low,"Unit: MICU/SICU, %",10.6,10.0,10.2,20.1,<0.001
+Mouthcare,Low,"Unit: CVICU, %",8.2,6.6,7.4,11.1,0.004
+Mouthcare,Low,"Unit: CCU, %",6.6,6.2,6.4,9.8,0.010
+Mouthcare,Low,"Era 2008 - 2010, %",16.2,36.0,48.9,57.0,<0.001
+Mouthcare,Low,"Era 2011 - 2013, %",16.0,30.5,32.4,28.7,<0.001
+Mouthcare,Low,"Era 2014 - 2016, %",30.6,28.8,16.8,12.4,<0.001
+Mouthcare,Low,"Era 2017 - 2019, %",37.2,4.7,1.9,1.9,<0.001
+Mouthcare,Low,"Insurance: Medicare, %",39.1,41.6,41.7,48.0,0.001
+Mouthcare,Low,"Insurance: Medicaid, %",8.4,9.2,9.8,8.1,0.590
+Mouthcare,Low,"Insurance: Other, %",52.4,49.2,48.5,43.9,0.004
+Mouthcare,Low,"Race: White, %",56.8,60.6,66.0,66.3,<0.001
+Mouthcare,Low,"Race: Black, %",11.5,9.2,6.9,11.4,0.002
+Mouthcare,Low,"Race: Hispanic/Latino, %",3.1,3.9,3.8,3.5,0.808
+Mouthcare,Low,"Race: Asian, %",2.1,2.4,2.2,2.5,0.969
+Mouthcare,Medium,N,737,737,736,737,
+Mouthcare,Medium,"Care interval (h), median (IQR)",4.9 (4.2-6.0),9.7 (8.0-11.0),13.6 (12.0-15.0),21.0 (18.0-24.0),<0.001
+Mouthcare,Medium,"SOFA, median (IQR)",9.0 (8.0-10.0),9.0 (8.0-10.0),9.0 (8.0-10.0),9.0 (8.0-10.0),0.112
+Mouthcare,Medium,"Age (years), median (IQR)",67.0 (57.0-76.0),66.0 (55.0-76.0),66.0 (55.0-76.0),67.0 (55.0-78.0),0.129
+Mouthcare,Medium,"Female, %",41.8,41.9,40.4,42.3,0.878
+Mouthcare,Medium,"Charlson index, median (IQR)",5.0 (3.0-8.0),5.0 (3.0-7.0),5.0 (3.0-7.0),5.0 (3.0-7.0),0.149
+Mouthcare,Medium,"ICU length of stay (days), median (IQR)",7.2 (4.5-11.8),8.1 (4.9-13.0),8.7 (5.5-15.0),7.1 (4.5-11.9),<0.001
+Mouthcare,Medium,"Caregivers documenting per day, median (IQR)",2.5 (2.0-3.0),2.0 (1.9-2.1),1.8 (1.6-2.0),1.1 (1.0-1.4),<0.001
+Mouthcare,Medium,"Missing predictors (% of 35), median (IQR)",0.0 (0.0-8.6),2.9 (0.0-11.4),2.9 (0.0-8.6),2.9 (0.0-8.6),0.207
+Mouthcare,Medium,"In-hospital mortality, %",32.4,28.8,26.0,28.2,0.051
+Mouthcare,Medium,"Died within 72 h of ICU admission, %",5.2,4.1,3.0,3.4,0.152
+Mouthcare,Medium,"Hours from ICU admission to death (decedents), median (IQR)",175 (91-312),180 (97-309),203 (124-371),171 (92-338),0.138
+Mouthcare,Medium,"Unit: MICU, %",23.3,30.7,30.2,28.5,0.007
+Mouthcare,Medium,"Unit: SICU, %",15.2,11.5,14.0,9.2,0.003
+Mouthcare,Medium,"Unit: TSICU, %",13.8,17.5,14.4,6.5,<0.001
+Mouthcare,Medium,"Unit: MICU/SICU, %",20.1,16.4,14.4,22.8,<0.001
+Mouthcare,Medium,"Unit: CVICU, %",13.8,11.3,14.1,19.3,<0.001
+Mouthcare,Medium,"Unit: CCU, %",10.3,11.7,12.8,13.6,0.245
+Mouthcare,Medium,"Era 2008 - 2010, %",14.7,31.8,46.9,57.4,<0.001
+Mouthcare,Medium,"Era 2011 - 2013, %",13.7,22.0,27.7,27.3,<0.001
+Mouthcare,Medium,"Era 2014 - 2016, %",24.7,34.6,22.8,12.9,<0.001
+Mouthcare,Medium,"Era 2017 - 2019, %",46.9,11.7,2.6,2.4,<0.001
+Mouthcare,Medium,"Insurance: Medicare, %",46.7,45.2,46.7,53.1,0.013
+Mouthcare,Medium,"Insurance: Medicaid, %",6.4,7.9,11.7,10.4,0.001
+Mouthcare,Medium,"Insurance: Other, %",46.9,46.9,41.6,36.5,<0.001
+Mouthcare,Medium,"Race: White, %",57.0,58.8,64.1,67.7,<0.001
+Mouthcare,Medium,"Race: Black, %",11.7,10.4,11.4,10.7,0.864
+Mouthcare,Medium,"Race: Hispanic/Latino, %",2.8,3.0,3.0,1.6,0.286
+Mouthcare,Medium,"Race: Asian, %",2.6,2.7,3.3,3.4,0.747
+Mouthcare,High,N,317,317,317,317,
+Mouthcare,High,"Care interval (h), median (IQR)",4.8 (4.4-6.0),8.7 (8.0-10.4),14.0 (12.0-15.0),20.0 (18.0-24.0),<0.001
+Mouthcare,High,"SOFA, median (IQR)",13.0 (12.0-15.0),14.0 (12.0-15.0),13.0 (12.0-15.0),13.0 (12.0-15.0),0.030
+Mouthcare,High,"Age (years), median (IQR)",66.0 (53.0-75.0),62.0 (51.0-73.0),62.0 (53.0-74.0),65.0 (54.0-75.0),0.506
+Mouthcare,High,"Female, %",34.7,40.4,39.1,36.9,0.469
+Mouthcare,High,"Charlson index, median (IQR)",5.0 (4.0-8.0),5.0 (3.0-8.0),5.0 (3.0-7.0),5.0 (4.0-7.0),0.379
+Mouthcare,High,"ICU length of stay (days), median (IQR)",7.5 (4.4-13.1),8.1 (4.5-13.5),9.2 (6.0-14.6),7.7 (4.6-13.2),0.002
+Mouthcare,High,"Caregivers documenting per day, median (IQR)",2.5 (2.0-3.0),2.0 (2.0-2.2),1.8 (1.6-2.0),1.3 (1.0-1.5),<0.001
+Mouthcare,High,"Missing predictors (% of 35), median (IQR)",0.0 (0.0-5.7),0.0 (0.0-5.7),0.0 (0.0-5.7),0.0 (0.0-5.7),0.739
+Mouthcare,High,"In-hospital mortality, %",46.7,47.9,40.7,46.4,0.262
+Mouthcare,High,"Died within 72 h of ICU admission, %",10.4,10.4,6.6,9.5,0.303
+Mouthcare,High,"Hours from ICU admission to death (decedents), median (IQR)",163 (83-290),171 (85-349),179 (101-336),137 (77-256),0.049
+Mouthcare,High,"Unit: MICU, %",34.1,39.4,30.6,36.0,0.128
+Mouthcare,High,"Unit: SICU, %",12.6,11.7,15.5,16.1,0.303
+Mouthcare,High,"Unit: TSICU, %",9.5,12.6,10.1,5.0,0.011
+Mouthcare,High,"Unit: MICU/SICU, %",15.8,18.3,12.6,19.9,0.076
+Mouthcare,High,"Unit: CVICU, %",13.9,8.8,18.9,13.2,0.003
+Mouthcare,High,"Unit: CCU, %",13.2,9.1,11.4,9.8,0.350
+Mouthcare,High,"Era 2008 - 2010, %",13.9,25.2,42.0,49.8,<0.001
+Mouthcare,High,"Era 2011 - 2013, %",11.7,25.6,31.9,30.0,<0.001
+Mouthcare,High,"Era 2014 - 2016, %",24.9,32.2,20.5,17.0,<0.001
+Mouthcare,High,"Era 2017 - 2019, %",49.5,17.0,5.7,3.2,<0.001
+Mouthcare,High,"Insurance: Medicare, %",44.8,40.7,47.0,42.6,0.410
+Mouthcare,High,"Insurance: Medicaid, %",6.9,9.5,12.9,8.2,0.059
+Mouthcare,High,"Insurance: Other, %",48.3,49.8,40.1,49.2,0.047
+Mouthcare,High,"Race: White, %",54.3,56.8,66.9,61.2,0.007
+Mouthcare,High,"Race: Black, %",11.0,7.9,9.1,9.5,0.597
+Mouthcare,High,"Race: Hispanic/Latino, %",5.7,4.7,3.5,4.1,0.580
+Mouthcare,High,"Race: Asian, %",1.6,2.8,2.2,3.5,0.464
+Turning,Low,N,908,908,907,908,
+Turning,Low,"Care interval (h), median (IQR)",2.0 (1.9-2.0),2.2 (2.2-2.2),2.4 (2.3-2.4),2.8 (2.7-3.2),<0.001
+Turning,Low,"SOFA, median (IQR)",4.0 (2.0-5.0),4.0 (2.0-5.0),4.0 (2.0-5.0),4.0 (2.0-5.0),0.467
+Turning,Low,"Age (years), median (IQR)",65.0 (51.0-76.0),64.0 (51.8-75.0),65.0 (52.0-75.0),64.0 (52.0-75.0),0.787
+Turning,Low,"Female, %",42.2,42.8,45.6,46.3,0.212
+Turning,Low,"Charlson index, median (IQR)",4.0 (2.0-6.0),4.0 (2.0-6.0),4.0 (2.5-7.0),4.0 (3.0-6.2),0.046
+Turning,Low,"ICU length of stay (days), median (IQR)",6.3 (4.0-10.2),7.9 (4.9-13.6),7.4 (4.6-12.5),6.5 (4.1-11.5),<0.001
+Turning,Low,"Caregivers documenting per day, median (IQR)",3.0 (2.5-3.0),2.9 (2.6-3.0),2.9 (2.5-3.0),2.7 (2.3-3.0),<0.001
+Turning,Low,"Missing predictors (% of 35), median (IQR)",8.6 (0.0-14.3),8.6 (0.0-14.3),5.7 (0.0-14.3),5.7 (0.0-14.3),0.464
+Turning,Low,"In-hospital mortality, %",21.3,21.8,23.5,22.0,0.699
+Turning,Low,"Died within 72 h of ICU admission, %",4.6,2.1,3.4,3.7,0.030
+Turning,Low,"Hours from ICU admission to death (decedents), median (IQR)",144 (74-274),219 (121-372),185 (104-325),182 (96-330),<0.001
+Turning,Low,"Unit: MICU, %",13.7,16.0,19.5,25.8,<0.001
+Turning,Low,"Unit: SICU, %",18.6,25.3,29.1,25.0,<0.001
+Turning,Low,"Unit: TSICU, %",37.2,29.6,20.3,9.9,<0.001
+Turning,Low,"Unit: MICU/SICU, %",13.9,14.5,11.9,11.3,0.128
+Turning,Low,"Unit: CVICU, %",6.7,6.4,8.7,12.6,<0.001
+Turning,Low,"Unit: CCU, %",4.7,4.1,8.0,12.2,<0.001
+Turning,Low,"Era 2008 - 2010, %",35.5,35.5,41.1,47.1,<0.001
+Turning,Low,"Era 2011 - 2013, %",25.6,25.7,31.4,25.2,0.007
+Turning,Low,"Era 2014 - 2016, %",22.7,25.8,19.6,19.6,0.003
+Turning,Low,"Era 2017 - 2019, %",16.3,13.1,7.8,8.0,<0.001
+Turning,Low,"Insurance: Medicare, %",40.5,42.8,44.5,43.9,0.323
+Turning,Low,"Insurance: Medicaid, %",8.5,8.9,9.3,8.7,0.945
+Turning,Low,"Insurance: Other, %",51.0,48.2,46.2,47.4,0.208
+Turning,Low,"Race: White, %",62.8,59.0,63.4,65.1,0.055
+Turning,Low,"Race: Black, %",8.9,10.7,10.3,9.3,0.548
+Turning,Low,"Race: Hispanic/Latino, %",4.4,3.1,3.6,3.3,0.454
+Turning,Low,"Race: Asian, %",2.2,2.0,2.1,2.9,0.592
+Turning,Medium,N,752,751,751,752,
+Turning,Medium,"Care interval (h), median (IQR)",2.0 (1.9-2.1),2.2 (2.2-2.3),2.4 (2.4-2.5),3.0 (2.7-3.4),<0.001
+Turning,Medium,"SOFA, median (IQR)",9.0 (8.0-10.0),9.0 (8.0-10.0),9.0 (8.0-10.0),9.0 (8.0-10.0),0.472
+Turning,Medium,"Age (years), median (IQR)",67.0 (55.0-76.0),67.0 (57.0-77.0),66.0 (55.0-76.0),66.0 (54.0-76.0),0.088
+Turning,Medium,"Female, %",41.6,40.7,44.7,39.8,0.231
+Turning,Medium,"Charlson index, median (IQR)",5.0 (3.0-7.0),5.0 (3.0-7.0),5.0 (3.0-7.0),5.0 (3.0-7.0),0.379
+Turning,Medium,"ICU length of stay (days), median (IQR)",7.0 (4.3-11.4),8.4 (5.2-13.8),8.6 (5.2-13.7),6.9 (4.1-11.8),<0.001
+Turning,Medium,"Caregivers documenting per day, median (IQR)",2.9 (2.5-3.0),2.8 (2.5-3.0),2.8 (2.5-3.0),2.7 (2.3-3.0),<0.001
+Turning,Medium,"Missing predictors (% of 35), median (IQR)",0.0 (0.0-8.6),0.0 (0.0-8.6),2.9 (0.0-8.6),2.9 (0.0-8.6),0.401
+Turning,Medium,"In-hospital mortality, %",27.0,29.0,29.4,30.2,0.564
+Turning,Medium,"Died within 72 h of ICU admission, %",4.5,3.2,2.5,6.8,<0.001
+Turning,Medium,"Hours from ICU admission to death (decedents), median (IQR)",172 (90-291),211 (117-382),197 (117-361),144 (78-274),<0.001
+Turning,Medium,"Unit: MICU, %",21.9,27.0,32.4,31.4,<0.001
+Turning,Medium,"Unit: SICU, %",10.8,14.5,13.3,11.3,0.098
+Turning,Medium,"Unit: TSICU, %",22.1,16.4,8.0,5.5,<0.001
+Turning,Medium,"Unit: MICU/SICU, %",23.8,22.0,17.6,10.9,<0.001
+Turning,Medium,"Unit: CVICU, %",11.2,11.5,16.8,19.5,<0.001
+Turning,Medium,"Unit: CCU, %",8.6,7.7,11.1,20.3,<0.001
+Turning,Medium,"Era 2008 - 2010, %",28.9,33.0,38.7,51.1,<0.001
+Turning,Medium,"Era 2011 - 2013, %",21.8,21.8,26.0,21.8,0.139
+Turning,Medium,"Era 2014 - 2016, %",26.2,28.1,23.2,17.0,<0.001
+Turning,Medium,"Era 2017 - 2019, %",23.1,17.0,12.1,10.1,<0.001
+Turning,Medium,"Insurance: Medicare, %",49.9,48.2,46.2,47.5,0.550
+Turning,Medium,"Insurance: Medicaid, %",8.4,8.0,11.2,8.9,0.135
+Turning,Medium,"Insurance: Other, %",41.8,43.8,42.6,43.6,0.841
+Turning,Medium,"Race: White, %",60.0,62.1,63.5,63.0,0.501
+Turning,Medium,"Race: Black, %",11.3,10.9,10.1,11.6,0.821
+Turning,Medium,"Race: Hispanic/Latino, %",2.9,2.1,2.4,2.9,0.704
+Turning,Medium,"Race: Asian, %",2.7,3.7,3.3,2.0,0.202
+Turning,High,N,327,326,326,327,
+Turning,High,"Care interval (h), median (IQR)",2.0 (2.0-2.1),2.3 (2.2-2.3),2.5 (2.4-2.6),3.1 (2.9-4.0),<0.001
+Turning,High,"SOFA, median (IQR)",13.0 (12.0-15.0),14.0 (12.0-15.0),14.0 (12.0-15.0),13.0 (12.0-15.0),0.855
+Turning,High,"Age (years), median (IQR)",65.0 (53.0-76.0),63.0 (53.0-74.8),64.5 (54.0-75.0),61.0 (50.0-71.0),0.022
+Turning,High,"Female, %",43.1,34.4,35.9,36.1,0.093
+Turning,High,"Charlson index, median (IQR)",5.0 (4.0-7.0),5.0 (3.0-8.0),6.0 (4.0-8.0),5.0 (3.0-7.0),0.022
+Turning,High,"ICU length of stay (days), median (IQR)",8.0 (4.4-13.5),8.6 (5.1-14.0),8.2 (4.7-13.2),7.7 (4.2-13.1),0.191
+Turning,High,"Caregivers documenting per day, median (IQR)",2.8 (2.5-3.0),2.8 (2.5-3.0),2.8 (2.5-3.0),2.5 (2.2-2.9),<0.001
+Turning,High,"Missing predictors (% of 35), median (IQR)",0.0 (0.0-5.7),0.0 (0.0-5.7),0.0 (0.0-5.7),0.0 (0.0-5.7),0.934
+Turning,High,"In-hospital mortality, %",45.3,43.6,41.1,55.0,0.002
+Turning,High,"Died within 72 h of ICU admission, %",9.8,7.1,8.3,16.5,<0.001
+Turning,High,"Hours from ICU admission to death (decedents), median (IQR)",164 (87-333),179 (103-316),170 (82-303),122 (64-237),0.003
+Turning,High,"Unit: MICU, %",33.9,35.3,40.5,32.4,0.154
+Turning,High,"Unit: SICU, %",10.4,14.4,17.2,12.5,0.075
+Turning,High,"Unit: TSICU, %",15.3,12.0,4.9,4.3,<0.001
+Turning,High,"Unit: MICU/SICU, %",21.7,20.9,14.7,9.5,<0.001
+Turning,High,"Unit: CVICU, %",8.9,10.7,13.5,23.2,<0.001
+Turning,High,"Unit: CCU, %",8.9,6.7,8.3,18.0,<0.001
+Turning,High,"Era 2008 - 2010, %",26.0,31.0,38.7,36.4,0.003
+Turning,High,"Era 2011 - 2013, %",23.5,23.6,26.1,27.5,0.578
+Turning,High,"Era 2014 - 2016, %",25.1,26.4,20.6,21.1,0.206
+Turning,High,"Era 2017 - 2019, %",25.4,19.0,14.7,15.0,0.001
+Turning,High,"Insurance: Medicare, %",43.4,43.9,46.0,41.3,0.683
+Turning,High,"Insurance: Medicaid, %",8.9,8.9,8.6,10.4,0.853
+Turning,High,"Insurance: Other, %",47.7,47.2,45.4,48.3,0.891
+Turning,High,"Race: White, %",59.0,58.9,63.8,56.9,0.320
+Turning,High,"Race: Black, %",9.8,9.5,9.2,8.9,0.981
+Turning,High,"Race: Hispanic/Latino, %",6.4,3.4,3.1,4.6,0.143
+Turning,High,"Race: Asian, %",1.8,3.7,1.5,3.4,0.215

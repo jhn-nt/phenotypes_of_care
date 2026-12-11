@@ -1,4 +1,4 @@
-# Data (patient-level — do not commit)
+# Data (patient-level; never commit)
 data/*
 !data/README.md
 *.csv
@@ -6,14 +6,17 @@ data/*
 # Aggregate result tables (no patient-level data) are tracked
 !results/revision_*/*.csv
 
-# Generated output
-figures/
+# Local analysis runs and spreadsheets (never commit patient outputs)
+outputs/
 .cache/
 results/rerun/
+mortality_results.xlsx
 *.xlsx
 
-# Python
+# Python & tests
 __pycache__/
+.pytest_cache/
+.ruff_cache/
 *.pyc
 *.pyo
 *.egg-info/
@@ -22,6 +25,10 @@ build/
 .venv/
 venv/
 env/
+.env
+
+# Notebooks
+.ipynb_checkpoints/
 
 # OS
 .DS_Store
