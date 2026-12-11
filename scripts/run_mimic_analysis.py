@@ -57,6 +57,7 @@ from scripts.plot_style import (  # noqa: E402
     plot_care_interval_distributions,
     plot_cohort_counts_mortality_heatmaps,
     plot_cohort_feature_heatmaps,
+    plot_ece_by_quartile,
     plot_tost_comparison,
     save_pub_figure,
 )
@@ -691,6 +692,7 @@ def plot_mimic_figures(
     cd_results: Dict[str, pd.DataFrame],
     tost_df: pd.DataFrame,
     fig_dir: str,
+    ece_df: Optional[pd.DataFrame] = None,
     n_boot: int = 1000,
     seed: int = 42,
     tost_margin: float = 0.05,
@@ -748,6 +750,7 @@ def plot_mimic_figures(
                 if axis == "quartile" and len(x) >= 2:
                     ax.plot(x, ds, color="#333333", lw=1.4, alpha=0.65, zorder=2)
                 for xi, di, lo_i, hi_i, col_i in zip(x, ds, los, his, cc):
+                    ax.bar(xi, di, width=0.38, color=col_i, alpha=0.18, zorder=1)
                     ax.errorbar(
                         xi,
                         di,
@@ -758,6 +761,18 @@ def plot_mimic_figures(
                         capsize=4.0,
                         lw=2.0,
                         zorder=3,
+                    )
+                    y_lbl = (hi_i + 0.012) if di >= 0 else (lo_i - 0.012)
+                    ax.text(
+                        xi,
+                        y_lbl,
+                        f"\u0394{di:+.3f}",
+                        ha="center",
+                        va="bottom" if di >= 0 else "top",
+                        fontsize=7.6,
+                        fontweight="bold",
+                        color=col_i,
+                        zorder=4,
                     )
                 ax.set_xticks(x)
                 ax.set_xticklabels(labs, fontsize=9.5)
@@ -798,6 +813,8 @@ def plot_mimic_figures(
                 ax.fill_between(x[m], df[f"{q}_lo"].values[m], df[f"{q}_hi"].values[m], alpha=0.14, color=col)
             for b in (6.5, 11.5):
                 ax.axvline(b, color="#777777", ls=":", lw=1.1, alpha=0.8)
+            for bx, blab in [(3.2, "Low\n(SOFA 0-6)"), (9.0, "Medium\n(SOFA 7-11)"), (14.5, "High\n(SOFA \u226512)")]:
+                ax.text(bx, 0.91, blab, ha="center", va="top", fontsize=8.2, style="italic", color="#555555")
             ax.yaxis.grid(True, linestyle=":", alpha=0.45, color="#999999")
             ax.set_xlabel("SOFA score (bin midpoint)")
             if idx == 0:
@@ -885,6 +902,22 @@ def plot_mimic_figures(
                 care=care,
                 out_dir=fig_dir,
                 stem=f"mimic_s1_counts_mortality_{care_slug}",
+                formats=("png", "pdf"),
+            )
+        )
+
+    # 6. Per-quartile Expected Calibration Error (ECE) bar + trend plots
+    if ece_df is not None and not ece_df.empty:
+        saved_all.extend(
+            plot_ece_by_quartile(
+                ece_df,
+                out_dir=fig_dir,
+                stem="mimic_ece_by_quartile",
+                group_col="Care",
+                stratum_col="Severity",
+                quartile_col="Quartile",
+                ece_col="ECE",
+                title="MIMIC-IV: Expected Calibration Error (ECE) across care quartiles (held-out Platt)",
                 formats=("png", "pdf"),
             )
         )
@@ -1002,6 +1035,7 @@ def run_mimic_analysis(
         cd_results=cd_results,
         tost_df=tost_df,
         fig_dir=fig_dir,
+        ece_df=ece_df,
         n_boot=min(n_boot, 1000),
         seed=seeds[0],
         tost_margin=tost_margin,

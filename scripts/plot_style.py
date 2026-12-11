@@ -704,14 +704,23 @@ def plot_care_interval_distributions(
         ymax = ax.get_ylim()[1]
         ax.set_ylim(0, ymax * 1.22)
         ymax_adj = ax.get_ylim()[1]
+        narrow_log = bool(log_x and q25 > 0 and (q75 / q25) < 1.6)
         for idx_q, (qv, cname, ccol) in enumerate(zip((q25, q50, q75), cut_names, cut_cols)):
             ax.axvline(qv, color=ccol, ls="--", lw=1.45, zorder=3)
             y_lab = ymax_adj * (0.91 - 0.14 * idx_q)
+            if narrow_log:
+                x_pos = q75 * 1.22
+                ha_mode = "left"
+                badge_txt = f"{cname} {qv:.2f}h"
+            else:
+                x_pos = qv
+                ha_mode = "center"
+                badge_txt = f"{cname}\n{qv:.2f}h"
             ax.text(
-                qv,
+                x_pos,
                 y_lab,
-                f"{cname}\n{qv:.2f}h",
-                ha="center",
+                badge_txt,
+                ha=ha_mode,
                 va="center",
                 fontsize=7.6,
                 fontweight="bold",
@@ -720,11 +729,14 @@ def plot_care_interval_distributions(
                 zorder=4,
             )
 
-        stats_txt = (
-            f"Mean = {vals.mean():.2f}h\n"
-            f"Median = {q50:.2f}h\n"
-            f"IQR = {q25:.2f}-{q75:.2f}h"
-        )
+        stats_lines = [
+            f"Mean = {vals.mean():.2f}h",
+            f"Median = {q50:.2f}h",
+            f"IQR = {q25:.2f}-{q75:.2f}h",
+        ]
+        if narrow_log:
+            stats_lines.append("Log x-axis (narrow IQR)")
+        stats_txt = "\n".join(stats_lines)
         ax.text(
             0.98,
             0.97,
@@ -885,6 +897,112 @@ def plot_v2_cohort_overview(
     axR.set_title("B. Analytic cohorts and mortality rates", loc="left", fontweight="bold")
 
     fig.suptitle("Analytic cohorts across MIMIC-IV v3.1 and eICU-CRD v2.0 (first eligible stay per patient)", fontweight="bold", y=1.02)
+    fig.tight_layout()
+    paths = save_pub_figure(fig, out_dir, stem, dpi=300, formats=formats)
+    plt.close(fig)
+    return paths
+
+
+def plot_ece_by_quartile(
+    ece_df: pd.DataFrame,
+    out_dir: str,
+    stem: str = "ece_by_quartile",
+    group_col: str = "Care",
+    stratum_col: Optional[str] = "Severity",
+    quartile_col: str = "Quartile",
+    ece_col: str = "ECE",
+    title: str = "Expected Calibration Error (ECE) across care quartiles (held-out Platt)",
+    formats: Sequence[str] = ("png", "pdf"),
+) -> List[str]:
+    """Bar + trend line ECE summary across care quartiles (mirrors diagnostic ECE panels)."""
+    apply_publication_style()
+    if ece_df.empty or ece_col not in ece_df.columns:
+        return []
+    df = ece_df.dropna(subset=[ece_col]).copy()
+    if df.empty:
+        return []
+
+    quartiles = ["Q1", "Q2", "Q3", "Q4"]
+    groups = list(dict.fromkeys(df[group_col].astype(str).tolist()))
+    use_stratum = bool(stratum_col and stratum_col in df.columns)
+    strata = (
+        [s for s in ["Low", "Medium", "High"] if s in set(df[stratum_col].astype(str))]
+        if use_stratum
+        else ["All"]
+    )
+    if not strata:
+        strata = list(dict.fromkeys(df[stratum_col].astype(str).tolist())) if use_stratum else ["All"]
+
+    sev_palette = {
+        "Low": ("#2A9D8F", "#1E7D4B"),
+        "Medium": ("#E69F00", "#B96B00"),
+        "High": ("#D55E00", "#9E2A2B"),
+        "All": ("#0072B2", "#005282"),
+    }
+
+    nrows = len(groups)
+    ncols = len(strata)
+    fig, axes = plt.subplots(
+        nrows,
+        ncols,
+        figsize=(4.4 * ncols + 0.8, 3.8 * nrows + 0.6),
+        squeeze=False,
+        sharey=True,
+    )
+    max_ece = float(df[ece_col].max()) if not df[ece_col].empty else 0.10
+    y_top = max(0.11, max_ece * 1.28)
+
+    for r_i, grp in enumerate(groups):
+        for c_i, sev in enumerate(strata):
+            ax = axes[r_i, c_i]
+            ax.set_facecolor("#FAFAFA")
+            sub = df[df[group_col].astype(str) == grp]
+            if use_stratum:
+                sub = sub[sub[stratum_col].astype(str) == sev]
+            vals = []
+            for q in quartiles:
+                qs = sub[sub[quartile_col].astype(str) == q][ece_col]
+                vals.append(float(qs.iloc[0]) if len(qs) else np.nan)
+            x = np.arange(4)
+            bar_col, line_col = sev_palette.get(sev, ("#0072B2", "#005282"))
+            valid = [i for i, v in enumerate(vals) if np.isfinite(v)]
+            if valid:
+                vx = np.array(valid, dtype=float)
+                vy = np.array([vals[i] for i in valid], dtype=float)
+                ax.bar(vx, vy, width=0.48, color=bar_col, alpha=0.62, edgecolor=line_col, lw=0.9, zorder=2)
+                ax.plot(vx, vy, "-o", color=line_col, lw=2.2, ms=6.5, zorder=3)
+                for xi, yi in zip(vx, vy):
+                    ax.text(
+                        xi,
+                        yi + y_top * 0.03,
+                        f"{yi:.3f}",
+                        ha="center",
+                        va="bottom",
+                        fontsize=8.6,
+                        fontweight="bold",
+                        color=line_col,
+                        zorder=4,
+                    )
+            ax.yaxis.grid(True, linestyle=":", alpha=0.45, color="#999999", zorder=0)
+            ax.set_xticks(x)
+            ax.set_xticklabels(["Q1\n(most freq)", "Q2", "Q3", "Q4\n(least freq)"])
+            ax.set_ylim(0.0, y_top)
+            if r_i == nrows - 1:
+                ax.set_xlabel("Care frequency quartile")
+            if c_i == 0:
+                ax.set_ylabel(f"{grp}\nExpected Calibration Error (ECE)", fontweight="bold")
+            if r_i == 0:
+                badge_title = f"{sev} Severity" if use_stratum else grp
+                ax.set_title(
+                    badge_title,
+                    fontsize=9.8,
+                    fontweight="bold",
+                    color="white",
+                    pad=10,
+                    bbox=dict(boxstyle="round,pad=0.32", facecolor=line_col, edgecolor="#222222", lw=0.8),
+                )
+
+    fig.suptitle(title, fontweight="bold", y=1.02)
     fig.tight_layout()
     paths = save_pub_figure(fig, out_dir, stem, dpi=300, formats=formats)
     plt.close(fig)

@@ -16,8 +16,9 @@ All figures in this directory are generated reproducibly by `scripts/generate_fi
 Running `scripts/run_mimic_analysis.py` against local credentialed MIMIC-IV extracts automatically generates the per-quartile supplementary cohort figures (matching Extended Data Figure 1) into `<out-dir>/figures/` at 300 DPI PNG and vector PDF:
 
 - `mimic_s1_feature_heatmaps_{mouthcare,turning}.{png,pdf}` (`plot_cohort_feature_heatmaps`): 3-panel Low/Medium/High SOFA x Q1-Q4 clinical feature and mortality heatmaps.
-- `mimic_s1_interval_dist_{mouthcare,turning}.{png,pdf}` (`plot_care_interval_distributions`): 3-panel care-interval histograms with quartile cutoff badges (log-x scale for turning).
+- `mimic_s1_interval_dist_{mouthcare,turning}.{png,pdf}` (`plot_care_interval_distributions`): 3-panel care-interval histograms with quartile cutoff badges (log-x scale with narrow-IQR offset for turning).
 - `mimic_s1_counts_mortality_{mouthcare,turning}.{png,pdf}` (`plot_cohort_counts_mortality_heatmaps`): 2-panel patient count (N) and in-hospital mortality rate heatmaps across SOFA strata and quartiles.
+- `mimic_delta_auroc_{care}_{severity}.{png,pdf}`, `mimic_clinical_regime_decomposition.{png,pdf}`, `mimic_calibration.{png,pdf}`, and `mimic_ece_by_quartile.{png,pdf}` (`plot_ece_by_quartile`, also available via `scripts/generate_figures.py --ece-csv`).
 
 ## Regenerate default figures (offline, no data required)
 

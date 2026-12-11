@@ -35,6 +35,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.plot_style import (  # noqa: E402
+    plot_ece_by_quartile,
     plot_spec_forest,
     plot_study_design_fig1,
     plot_tost_comparison,
@@ -185,6 +186,7 @@ def generate_all_figures(
     mimic_spec_csv: Optional[str] = None,
     eicu_spec_csv: Optional[str] = None,
     tost_csv: Optional[str] = None,
+    ece_csv: Optional[str] = None,
     tost_margin: float = 0.05,
     only: Sequence[str] = ("all",),
 ) -> List[str]:
@@ -288,6 +290,25 @@ def generate_all_figures(
             )
         )
 
+    if (run_all or "figs2" in selected) and ece_csv:
+        ece_df = pd.read_csv(ece_csv)
+        grp_col = "Care" if "Care" in ece_df.columns else "phenotype"
+        sev_col = "Severity" if "Severity" in ece_df.columns else None
+        q_col = "Quartile" if "Quartile" in ece_df.columns else "quartile"
+        val_col = "ECE" if "ECE" in ece_df.columns else "ece_platt"
+        saved.extend(
+            plot_ece_by_quartile(
+                ece_df=ece_df,
+                out_dir=out_dir,
+                stem="fig_s2_ece_by_quartile",
+                group_col=grp_col,
+                stratum_col=sev_col,
+                quartile_col=q_col,
+                ece_col=val_col,
+                formats=formats,
+            )
+        )
+
     return saved
 
 
@@ -326,6 +347,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional CSV of pairwise TOST equivalence results for Figure 4.",
     )
     parser.add_argument(
+        "--ece-csv",
+        default=None,
+        help="Optional CSV of per-quartile calibration ECE results for Supplementary Figure S2.",
+    )
+    parser.add_argument(
         "--tost-margin",
         type=float,
         default=0.05,
@@ -334,7 +360,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--only",
         default="all",
-        help="Comma-separated subset of figures to build: all, fig1, fig2, fig3, figs1, fig4.",
+        help="Comma-separated subset of figures to build: all, fig1, fig2, fig3, figs1, figs2, fig4.",
     )
     return parser
 
@@ -353,6 +379,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         mimic_spec_csv=args.mimic_spec_csv,
         eicu_spec_csv=args.eicu_spec_csv,
         tost_csv=args.tost_csv,
+        ece_csv=args.ece_csv,
         tost_margin=args.tost_margin,
         only=only,
     )

@@ -53,6 +53,7 @@ from scripts.plot_style import (  # noqa: E402
     MODEL_COLOURS,
     Q_COLOURS,
     apply_publication_style,
+    plot_ece_by_quartile,
     plot_tost_comparison,
     save_pub_figure,
 )
@@ -603,6 +604,7 @@ def plot_eicu_figures(
     cd_results: Dict[str, pd.DataFrame],
     tost_df: pd.DataFrame,
     fig_dir: str,
+    ece_df: Optional[pd.DataFrame] = None,
     tost_margin: float = 0.05,
 ) -> List[str]:
     """Generate publication-grade eICU-CRD figures (300 DPI PNG + vector PDF)."""
@@ -708,6 +710,22 @@ def plot_eicu_figures(
                 )
             )
 
+    # 5. Per-quartile Expected Calibration Error (ECE) bar + trend plots
+    if ece_df is not None and not ece_df.empty:
+        saved_all.extend(
+            plot_ece_by_quartile(
+                ece_df,
+                out_dir=fig_dir,
+                stem="eicu_ece_by_quartile",
+                group_col="phenotype",
+                stratum_col=None,
+                quartile_col="quartile",
+                ece_col="ece_platt",
+                title="eICU-CRD: Expected Calibration Error (ECE) across care quartiles (held-out Platt)",
+                formats=("png", "pdf"),
+            )
+        )
+
     return saved_all
 
 
@@ -810,6 +828,7 @@ def run_eicu_validation(
         cd_results=cd_results,
         tost_df=tost_df,
         fig_dir=fig_dir,
+        ece_df=ece_df,
         tost_margin=tost_margin,
     )
 

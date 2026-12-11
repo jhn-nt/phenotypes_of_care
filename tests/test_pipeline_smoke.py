@@ -48,6 +48,7 @@ from scripts.plot_style import (
     plot_care_interval_distributions,
     plot_cohort_counts_mortality_heatmaps,
     plot_cohort_feature_heatmaps,
+    plot_ece_by_quartile,
     plot_spec_forest,
     plot_study_design_fig1,
     plot_tost_comparison,
@@ -421,6 +422,8 @@ def test_run_mimic_analysis_cli_end_to_end_synthetic(tmp_path: Path) -> None:
         ):
             assert (fig_dir / f"{stem}.png").exists(), f"Missing {stem}.png"
             assert (fig_dir / f"{stem}.pdf").exists(), f"Missing {stem}.pdf"
+    assert (fig_dir / "mimic_ece_by_quartile.png").exists()
+    assert (fig_dir / "mimic_ece_by_quartile.pdf").exists()
 
 
 def _make_synthetic_eicu_csv(
@@ -526,6 +529,7 @@ def test_run_eicu_validation_cli_end_to_end_synthetic(tmp_path: Path) -> None:
         "eicu_four_config_pain.png",
         "eicu_calibration_glucose.png",
         "eicu_calibration_pain.png",
+        "eicu_ece_by_quartile.png",
     ]:
         assert (fig_dir / expected_fig).exists()
 
@@ -638,9 +642,27 @@ def test_generate_figures_cli_and_plot_style_builders(tmp_path: Path) -> None:
     )
     p_hm = plot_cohort_feature_heatmaps(syn_df, "Mouthcare", str(direct_dir), "direct_hm", formats=("png",))
     p_dist_lin = plot_care_interval_distributions(syn_df, "Mouthcare", str(direct_dir), "direct_dist_lin", log_x=False, formats=("png",))
-    p_dist_log = plot_care_interval_distributions(syn_df, "Turning", str(direct_dir), "direct_dist_log", log_x=True, formats=("png",))
+    syn_turn = syn_df.copy()
+    syn_turn["average_item_interval"] = np.clip(rng.normal(2.3, 0.35, size=n_syn), 1.2, 8.0)
+    p_dist_log = plot_care_interval_distributions(syn_turn, "Turning", str(direct_dir), "direct_dist_log", log_x=True, formats=("png",))
     p_cm = plot_cohort_counts_mortality_heatmaps(syn_df, "Mouthcare", str(direct_dir), "direct_cm", formats=("png",))
-    for p_list in (p_hm, p_dist_lin, p_dist_log, p_cm):
+    ece_df = pd.DataFrame(
+        [
+            {"Care": "Mouthcare", "Severity": "Low", "Quartile": q, "ECE": v}
+            for q, v in zip(["Q1", "Q2", "Q3", "Q4"], [0.064, 0.052, 0.045, 0.037])
+        ]
+        + [
+            {"Care": "Turning", "Severity": "Low", "Quartile": q, "ECE": v}
+            for q, v in zip(["Q1", "Q2", "Q3", "Q4"], [0.055, 0.048, 0.044, 0.041])
+        ]
+    )
+    p_ece = plot_ece_by_quartile(ece_df, str(direct_dir), "direct_ece", formats=("png",))
+    ece_csv = tmp_path / "ece_summary.csv"
+    ece_df.to_csv(ece_csv, index=False)
+    rc_ece = generate_figures.main(["--out-dir", str(direct_dir), "--ece-csv", str(ece_csv), "--only", "figs2"])
+    assert rc_ece == 0
+    assert (direct_dir / "fig_s2_ece_by_quartile.png").exists()
+    for p_list in (p_hm, p_dist_lin, p_dist_log, p_cm, p_ece):
         assert Path(p_list[0]).exists() and Path(p_list[0]).stat().st_size > 1000
 
 
