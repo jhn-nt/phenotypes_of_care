@@ -10,7 +10,8 @@ WITH vented AS (
 )
 SELECT ce.stay_id, ce.itemid,
        TIMESTAMP_DIFF(ce.charttime, ie.intime, MINUTE) AS offset_min,
-       ce.value
+       ce.value,
+       ce.caregiver_id
 FROM `physionet-data.mimiciv_3_1_icu.chartevents` ce
 JOIN `physionet-data.mimiciv_3_1_icu.icustays` ie USING (stay_id)
 JOIN vented USING (stay_id)

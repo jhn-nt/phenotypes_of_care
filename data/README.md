@@ -2,7 +2,12 @@
 
 No data files are included in this repository. MIMIC-IV and eICU-CRD are credentialed PhysioNet databases whose Data Use Agreements (DUAs) prohibit redistribution of patient-level records.
 
-Cohort SQL queries are provided in [`sql/mimic_extraction.sql`](../sql/mimic_extraction.sql) and [`sql/eicu_extraction.sql`](../sql/eicu_extraction.sql). MIMIC-IV `.pkl` extracts can also be built using the upstream [`dpsdc`](https://github.com/jhn-nt/dpsdc) package with MIMIC-IV v3.1 BigQuery dataset names (`mimiciv_3_1_hosp`, `mimiciv_3_1_icu`, `mimiciv_3_1_derived`). This document describes the local `.pkl` and `.csv` schemas expected by `scripts/run_mimic_analysis.py`, `scripts/run_eicu_validation.py`, and `scripts/run_robustness_suite.py`.
+BigQuery extraction queries are provided in:
+- [`sql/mimic_extraction.sql`](../sql/mimic_extraction.sql): primary MIMIC-IV v3.1 cohort, non-swab care-event proxy (upstream [`dpsdc`](https://github.com/jhn-nt/dpsdc) rules), and baseline predictor queries.
+- [`sql/mimic_care_extraction.sql`](../sql/mimic_care_extraction.sql): raw charted Oral Care / Turn events and ventilation episodes consumed by `src/build_mimic_care.py` for the swab-inclusive sensitivity analysis (`results/revision_2026-12-11/`).
+- [`sql/eicu_extraction.sql`](../sql/eicu_extraction.sql): eICU-CRD v2.0 cohort, daily glucose/pain counts, and insulin-infusion tables (`eicu_cohort.csv`, `eicu_glucose_daily.csv`, `eicu_pain_daily.csv`, `eicu_insulin.csv`).
+
+This document describes the local `.pkl` and `.csv` schemas expected by `src/carepheno.py`, `main/revision_analysis.ipynb`, and the CLI pipelines in `scripts/`.
 
 ## Access
 
@@ -13,100 +18,79 @@ Both databases are hosted on PhysioNet and require a PhysioNet account, CITI "Da
 
 ---
 
-## MIMIC-IV (`main/care_phenotypes_mimic.ipynb`)
+## MIMIC-IV v3.1
 
-**Source.** Beth Israel Deaconess Medical Center, linked to MIMIC-IV v3.1 (admissions 2008-2019 in the analytic cohorts; 2020-2022 admissions excluded).
+**Source.** Beth Israel Deaconess Medical Center, admissions 2008-2019 linked by `stay_id` to MIMIC-IV v3.1 (`mimiciv_3_1_hosp`, `mimiciv_3_1_icu`, `mimiciv_3_1_derived`; 2020-2022 admissions excluded).
 
-**Inclusion.** Adult ICU stays with at least 24 hours of invasive mechanical ventilation, a valid recorded weight, and at least one documented event for the target care process. Keeping the first eligible ICU stay per patient (`FIRST_STAY_ONLY = True`, ordered by `intime` then `stay_id`) yields the manuscript primary cohorts of 7,771 patients (mouthcare) and 7,943 patients (turning). Earlier all-stay pickled extracts prior to first-stay deduplication contained 8,675 (mouthcare) and 8,919 (turning) eligible stays.
+**Inclusion.** Adult ICU stays with invasive mechanical ventilation (`>=24 h` / first invasive ventilation episode), first-day weight in `(10, 250)` kg, and at least one documented event of the target care process. Keeping the first eligible ICU stay per patient (ordered by `intime`) yields the primary cohorts of **7,771** patients (mouthcare) and **7,943** patients (turning); pre-deduplication extracts contained 8,675 and 8,893 stays (~10.5% repeat stays).
 
-**Severity.** Total SOFA score, stratified into Low (0-6), Medium (7-11), and High (>=12).
+**Care definitions.**
+- **Primary (`dpsdc` rules, `results/revision_2026-12-09/`):** `chartevents` Oral Care (`itemid = 226168`) **excluding `"Swab"`** (mouthcare) and Turn (`itemid = 224082`) (turning), charted during the first invasive ventilation episode on full calendar days (intubation and extubation calendar dates excluded). For each calendar day with `>=1` event, `average_item_interval = 24 / events` (hours), averaged across days with events.
+- **Swab-inclusive sensitivity (`sql/mimic_care_extraction.sql` + `src/build_mimic_care.py`, `results/revision_2026-12-11/`):** all Oral Care entries **including `"Swab"`** (52% of records; excluding `"Patient refused"` and `"Deferred"`), and Turn entries excluding `"Turns by Self"`, over complete 24-hour periods from start of first invasive ventilation (`procedureevents 225792`), yielding 7,634 (mouthcare) and 7,806 (turning) patients.
 
-**Care phenotypes and interval units.** Mouthcare and patient repositioning (turning), operationalised via `average_item_interval` (mean interval in **hours** between documented care events per ICU day, averaged across each patient's ICU days). Smaller intervals denote more frequent care: Q1 (most frequent) to Q4 (least frequent). Quartiles are assigned deterministically by sorting on `(average_item_interval, stay_id)` prior to rank-based `qcut`, within `(severity, anchor_year_group)` when `WITHIN_ERA = True` and `anchor_year_group` is present (falling back to `severity` otherwise).
+**Severity and quartiles.** Total SOFA score stratified into Low (0-6), Medium (7-11), and High (>=12). Smaller `average_item_interval` denotes more frequent care (Q1 most frequent to Q4 least frequent). The primary specification forms quartiles within `(severity, anchor_year_group)`; sensitivity analyses evaluate across-stratum, within-SOFA-point, within-ICU-unit, and within-unit-by-era quartiles (`min_cell = 8`).
 
-### Environment variables and expected file layout
+### Expected local directory layout
 
-Set `MOUTHCARE_DIR` and `TURNING_DIR` to the local folders containing pickled DataFrames keyed on `stay_id`:
+Place pickled tables keyed on `stay_id` under `data/care_phenotypes_data/{mouthcare,turningcare}/` (or pass via `MOUTHCARE_DIR` / `TURNING_DIR`):
 
 ```text
-<MOUTHCARE_DIR or TURNING_DIR>/
-├── cohort.pkl          # required: stay_id, hospital_expire_flag, race
-│                       # optional metadata: subject_id, intime, anchor_year_group,
-│                       #   first_careunit, admission_age, los_icu
+data/care_phenotypes_data/<mouthcare or turningcare>/
+├── cohort.pkl          # (or cohort_v2.pkl if linked separately)
+│                       # required: stay_id, subject_id, intime, hospital_expire_flag, race
+│                       # recommended: hadm_id, outtime, deathtime, anchor_year_group,
+│                       #   first_careunit, admission_age, gender, los_icu, insurance
 ├── sofa.pkl            # SOFA total + six organ-system subscores
-├── vitals.pkl          # heart_rate, mbp, temperature, resp_rate (min/max/mean)
+├── vitals.pkl          # heart_rate, mbp, temperature, resp_rate (min/max/mean), glucose_min/max
 ├── lab.pkl             # hematocrit, wbc, creatinine, bun, sodium, albumin,
-│                       #   bilirubin_total, bicarbonate (min/max);
-│                       #   plus glucose_min, glucose_max for 37-predictor sensitivity
+│                       #   bilirubin_total, bicarbonate, glucose (min/max)
 ├── gcs.pkl             # gcs_min
 ├── proxy.pkl           # stay_id, day, average_item_interval (hours), item_volume, n_caregivers
-└── comorbidities.pkl   # optional
+└── comorbidities.pkl   # charlson_comorbidity_index (optional)
 ```
-
-`proxy.pkl` stores the care phenotype at patient-day level; `main/care_phenotypes_mimic.ipynb` aggregates `average_item_interval` (mean), `item_volume` (sum), `n_caregivers` (mean), and `icu_days` (count) per `stay_id`.
 
 ### Predictors: 35 (primary) vs 37 (sensitivity)
 
-Controlled by `EXCLUDE_GLUCOSE` in Cell 2 of `main/care_phenotypes_mimic.ipynb`:
+- **Primary (35 predictors):** 6 SOFA organ subscores (`respiration`, `cardiovascular`, `liver`, `coagulation`, `renal`, `cns`), 12 vital-sign summaries (`heart_rate`, `mbp`, `temperature`, `resp_rate` min/max/mean), 16 laboratory summaries (`hematocrit`, `wbc`, `creatinine`, `bun`, `sodium`, `albumin`, `bilirubin_total`, `bicarbonate` min/max), and `gcs_min`. Because `glucose_min`/`glucose_max` appear in both `vitals.pkl` and `lab.pkl`, the un-renamed merge yields 35 predictors (`lab_glucose=False`).
+- **Sensitivity (37 predictors):** renames `glucose_min_y`/`glucose_max_y` from `lab.pkl` (`lab_glucose=True` in `src/carepheno.py` or `--include-glucose` in `scripts/run_mimic_analysis.py`).
 
-- **Primary (`EXCLUDE_GLUCOSE = True`, 35 predictors):**
-  - 6 SOFA organ-system subscores (`respiration`, `cardiovascular`, `liver`, `coagulation`, `renal`, `cns`)
-  - 12 vital-sign summaries: min, max, mean of `heart_rate`, `mbp`, `temperature`, `resp_rate`
-  - 16 laboratory summaries: min and max of `hematocrit`, `wbc`, `creatinine`, `bun`, `sodium`, `albumin`, `bilirubin_total`, `bicarbonate`
-  - 1 neurologic summary: `gcs_min`
-- **Sensitivity (`EXCLUDE_GLUCOSE = False`, 37 predictors):** adds `glucose_min` and `glucose_max` (+2 features).
-
-Composite totals (`SOFA`), care frequency (`average_item_interval`), and `race` are never model features: `SOFA` is used only for severity stratification, `average_item_interval` only for quartile assignment, and `race` only for post-hoc demographic audits.
-
-### Calibration and outcome
-
-- **Calibration:** Held-out 15% stratified split (`CAL_FRACTION = 0.15`) performed before XGBoost fitting (`scripts/audit_utils.py:split_train_cal`) for Platt scaling and isotonic regression.
-- **Outcome:** `hospital_expire_flag` (0/1).
-- **Race and ethnicity:** Consolidated into `White`, `Black`, `Hispanic/Latino`, and `Asian`. Records coded as unknown, declined, unable to obtain, or "Other" are set to `NaN` for race-stratified analyses only and remain in model training and care-quartile evaluations.
+Composite total `SOFA`, care frequency (`average_item_interval`), and `race` never enter model predictors.
 
 ---
 
-## eICU-CRD (`main/eicu_validation.ipynb`)
+## eICU-CRD v2.0
 
-**Source.** eICU Collaborative Research Database v2.0 (2014-2015, multi-center US ICU database).
+**Source.** eICU Collaborative Research Database v2.0 (2014-2015, 208 US hospitals).
 
-**Inclusion.** Adult ICU stays with a recorded APACHE IVa score, known hospital discharge status, and documented care events for glycemic monitoring or pain reassessment (no mechanical ventilation filter, because these processes apply broadly across ICU patients). Keeping the first eligible ICU stay per patient (`FIRST_STAY_ONLY = True` when `uniquepid` is present) within the APACHE IVa analysis windows yields the manuscript cohorts of 49,893 patients across 188 hospitals (glycemic monitoring, APACHE IVa 50-125) and 18,428 patients across 94 hospitals (pain reassessment, APACHE IVa 50-95). Full-range tertile checks over all APACHE IVa values are part of the upcoming `JAMIA_version` multi-specification push.
+**Inclusion.** Adult ICU stays (`>=24 h`) with a positive APACHE IVa score (`apachescore > 0`), known hospital discharge status (`Alive` / `Expired`), and at least one documented event of the care process. Keeping the first eligible stay per `uniquepid` (ordered by `stay_rank`: `hospitaldischargeyear, patienthealthsystemstayid, unitvisitnumber, patientunitstayid`) within the pre-specified APACHE IVa windows yields **49,893** patients across **188** hospitals (glycemic monitoring, APACHE IVa 50-125) and **18,428** patients across **94** hospitals (pain reassessment, APACHE IVa 50-95). Within-hospital stratification (`min_cell = 8` per 10-point band x hospital) retains 48,373 patients (168 hospitals) and 18,045 patients (78 hospitals). Full-range APACHE IVa tertiles (`Low`, `Medium`, `High`) are evaluated across all eligible stays (`results/revision_2026-12-09/eicu_robustness_summary.csv`).
 
-**Severity and quartiles.** Within the selected APACHE IVa window, stays are binned into 10-point APACHE IVa bands and split into deterministic care-frequency quartiles (Q1 most frequent to Q4 least frequent) sorted on `(average_item_interval, patientunitstayid)`. When `WITHIN_HOSPITAL = True` and `hospitalid` is present, quartiles are formed within `(APACHE band, hospitalid)`.
+**Care definitions (`sql/eicu_extraction.sql`).**
+- **Glycemic monitoring:** serum/bedside glucose from `lab` (`'glucose'`, `'bedside glucose'`) combined with `nursecharting` (`'Bedside Glucose'`), deduplicated to one event per stay-minute.
+- **Pain reassessment:** exact `'Pain Score'` entries under `'Pain Score/Goal'` in `nursecharting` (pain goals excluded).
+- Daily interval = `24.0 / n_events` (hours) over consecutive 24-hour periods from ICU admission (`0 <= offset < unitdischargeoffset`), averaged across days with `>=1` event.
 
-**Interval units.** Set `INTERVAL_IN_MINUTES = True` (default in Cell 1) if `average_item_interval` in your eICU CSV extract is stored in **minutes** (the notebook divides by 60 when reporting hours in cohort summary tables). Set `INTERVAL_IN_MINUTES = False` if your extract already stores `average_item_interval` in **hours**. Quartile ordering is invariant to positive unit scaling, so only printed hour summaries depend on this flag.
+### Expected local directory layout
 
-### Environment variables and expected file layout
-
-Set `EICU_DATA_DIR` to the folder holding one CSV per phenotype. `main/eicu_validation.ipynb` automatically accepts either naming convention:
+Place the four CSVs produced by [`sql/eicu_extraction.sql`](../sql/eicu_extraction.sql) under `data/eicu/` (or pass via `EICU_DATA_DIR`):
 
 ```text
-<EICU_DATA_DIR>/
-├── feats_glucose.csv   # or glucose_combined.csv
-└── feats_pain.csv      # or pain_combined.csv
+data/eicu/
+├── eicu_cohort.csv          # Q1: stay/hospital/patient metadata, apache_iva, 20 aps_* predictors, intubated/vent
+├── eicu_glucose_daily.csv   # Q2: patientunitstayid, day, n_events
+├── eicu_pain_daily.csv      # Q3: patientunitstayid, day, n_events
+└── eicu_insulin.csv         # Q4: patientunitstayid, first_insulin_offset, insulin_day1
 ```
 
-Required columns:
-
-- `patientunitstayid`
-- `hospital_expire_flag` (0/1) or `hospitaldischargestatus` (mapped automatically to `hospital_expire_flag`)
-- `average_item_interval`
-- `apache_iva`
-- `ethnicity`
-- The 20 APACHE IVa Acute Physiology Score (`aps_*`) predictors below
-
-Optional columns (used automatically when present):
-
-- `uniquepid` and `hospitaladmitoffset` (first-stay deduplication when `FIRST_STAY_ONLY = True`)
-- `hospitalid` (within-hospital quartile formation when `WITHIN_HOSPITAL = True`)
-- `age_years` and `gender` (cohort summary descriptives)
+Both `src/carepheno.py:load_eicu` and `scripts/run_eicu_validation.py:load_eicu_phenotype` consume this 4-CSV layout directly (intervals already in hours). For backward compatibility, `scripts/` also accepts legacy single-CSV extracts (`feats_glucose.csv` / `feats_pain.csv` or `glucose_combined.csv` / `pain_combined.csv`).
 
 ### Predictors (20)
 
-The 20 day-one APACHE IVa Acute Physiology Score components: `aps_eyes`, `aps_motor`, `aps_verbal`, `aps_urine`, `aps_wbc`, `aps_temperature`, `aps_respiratoryrate`, `aps_sodium`, `aps_heartrate`, `aps_meanbp`, `aps_ph`, `aps_hematocrit`, `aps_creatinine`, `aps_albumin`, `aps_pao2`, `aps_pco2`, `aps_bun`, `aps_glucose`, `aps_bilirubin`, `aps_fio2`.
+The 20 day-one APACHE IVa Acute Physiology Score components (`aps_eyes`, `aps_motor`, `aps_verbal`, `aps_urine`, `aps_wbc`, `aps_temperature`, `aps_respiratoryrate`, `aps_sodium`, `aps_heartrate`, `aps_meanbp`, `aps_ph`, `aps_hematocrit`, `aps_creatinine`, `aps_albumin`, `aps_pao2`, `aps_pco2`, `aps_bun`, `aps_glucose`, `aps_bilirubin`, `aps_fio2`). Sentinel `-1` values are converted to `NULL`/`NaN` and median-imputed within training folds. Treatment variables (`intubated`, `vent`, `dialysis`, insulin) never enter predictors.
 
-Negative sentinel values in `aps_*` columns are converted to `NaN` and imputed with training-fold medians. Treatment-related columns (intubation, ventilation, dialysis, medications) are excluded so care-intensity variables do not enter as predictors.
+---
 
-### Calibration and outcome
+## Calibration, outcome, and privacy
 
-- **Calibration:** Held-out 15% stratified split (`CAL_FRACTION = 0.15`) performed before XGBoost fitting (`scripts/audit_utils.py:split_train_cal`).
-- **Outcome:** `hospital_expire_flag` (derived from `hospitaldischargestatus` when not already binary).
+- **Calibration:** Held-out 15% stratified split separated before XGBoost fitting, calibrated via Platt scaling (`LogisticRegression(C=1.0)` on predicted probabilities).
+- **Outcome:** `hospital_expire_flag` (0/1).
+- **Privacy:** Zero patient-level records are committed. Aggregate tables under `results/revision_2026-12-*/` suppress any subgroup cell with implied count `< 10` (`quartile_characteristics.csv`).

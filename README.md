@@ -11,33 +11,34 @@
   <a href="https://physionet.org/content/eicu-crd/2.0/"><img src="https://img.shields.io/badge/data-eICU--CRD%20v2.0-3b5b78.svg" alt="eICU-CRD v2.0"></a>
 </p>
 
-Code and publication figures for *Fairness audits of ICU mortality models by care process phenotype are confounded by repeat stays, calendar time and hospital* (MIT Critical Data).
+Code, SQL queries, aggregate result tables, and publication figures for *Fairness audits of ICU mortality models by care process phenotype are confounded by repeat stays, calendar time and hospital* (MIT Critical Data).
 
 ### What we found
 
 - **Structural confounding:** Repeat ICU stays, calendar-era documentation drift in MIMIC-IV v3.1 (2008-2019), and hospital documentation practices across 188 eICU-CRD v2.0 hospitals create large apparent care-specific performance gaps in naive audits.
-- **Residual shared gap:** After removing repeat stays and stratifying care quartiles within calendar era or hospital, no meaningful care-specific reference-model excess remains, while a modest gap shared by both models persists for mouthcare (0.076 AUROC, 95% CI 0.019-0.134) and pain reassessment (0.040 AUROC, 95% CI 0.004-0.076).
+- **Residual shared gap and charting-definition sensitivity:** After removing repeat stays and stratifying care quartiles within calendar era or hospital, no meaningful care-specific reference-model excess remains, while a modest gap shared by both models persists for non-swab mouthcare (0.076 AUROC, 95% CI 0.019-0.134) and pain reassessment (0.040 AUROC, 95% CI 0.004-0.076). When swab entries (52% of oral-care records) are included in MIMIC-IV, calendar-era drift reverses and the mouthcare gap disappears (0.028, 95% CI -0.035 to 0.089; see `results/revision_2026-12-11/`).
 - **Demographic audits and equivalence:** Race audits rarely established equivalence within +-0.05 AUROC because of subgroup sample sizes, highlighting the need for equivalence testing alongside confounding-controlled non-demographic audits.
 
-### Code that produced the reported results
+### Reference code and results
 
-Every number, table and figure in the manuscript was produced by **`main/revision_analysis.ipynb`**, which uses the functions in `src/` (`carepheno.py`, `stats.py`, `robustness.py`). Its outputs, with the recorded cell outputs, are in:
+Every reported number, table, and figure in the manuscript is backed by **`main/revision_analysis.ipynb`** and the modular functions in **`src/`** (`carepheno.py`, `stats.py`, `robustness.py`, `build_mimic_care.py`), with aggregate CSV outputs committed under:
 
 | Folder | Content |
 |---|---|
 | `results/revision_2026-12-09/` | Primary results: all MIMIC-IV and eICU-CRD specifications (Tables 2 and S1-S7, Figures 2-3), with `REPORT.md`. |
-| `results/revision_2026-12-10/` | Table 1, Figure 1 (study design) and the final Figure 2. |
-| `results/revision_2026-12-11/` | Sensitivity analysis counting all oral care entries, including swabs (see its `README.md`). |
+| `results/revision_2026-12-10/` | Table 1 (`table1_cohorts.csv`), Figure 1, and Figure 2. |
+| `results/revision_2026-12-11/` | Swab-inclusive MIMIC-IV sensitivity analysis counting all oral-care entries (`README.md` + aggregate CSVs). |
+| `figures/` | Publication-ready 300 DPI PNG/TIFF and vector PDF figures regenerated directly from the committed CSVs via `scripts/generate_figures.py`. |
 
-Data extraction:
-- **MIMIC-IV:** `sql/mimic_extraction.sql`, the queries of the Care Phenotypes study package [dpsdc](https://github.com/jhn-nt/dpsdc) that produced the extracts (mouthcare: Oral Care entries other than swab; turning: Turn entries; first invasive ventilation episode, calendar days, intubation and extubation days excluded).
-- **eICU-CRD:** `sql/eicu_extraction.sql` (BigQuery), which produces `data/eicu/eicu_cohort.csv`, `eicu_glucose_daily.csv`, `eicu_pain_daily.csv` and `eicu_insulin.csv`.
+Extraction SQL:
+- **MIMIC-IV v3.1:** [`sql/mimic_extraction.sql`](sql/mimic_extraction.sql) (primary `dpsdc` non-swab definition + v3.1 linkage columns and baseline predictors) and [`sql/mimic_care_extraction.sql`](sql/mimic_care_extraction.sql) + `src/build_mimic_care.py` (swab-inclusive sensitivity).
+- **eICU-CRD v2.0:** [`sql/eicu_extraction.sql`](sql/eicu_extraction.sql) (BigQuery queries producing `eicu_cohort.csv`, `eicu_glucose_daily.csv`, `eicu_pain_daily.csv`, and `eicu_insulin.csv`).
 
-The command-line pipeline in `scripts/` re-implements the same analyses. It has not yet been checked against the results above; until it is, `main/revision_analysis.ipynb` is the reference.
+Standalone CLI entry points in `scripts/` (`run_mimic_analysis.py`, `run_eicu_validation.py`, `run_robustness_suite.py`, `generate_figures.py`) provide offline-tested command-line workflows aligned with the same SQL schemas and `src/` specifications.
 
 ### Reproduce
 
-Full installation, offline figure regeneration, CLI pipeline commands, and PhysioNet dataset setup live in [`REPRODUCIBILITY.md`](REPRODUCIBILITY.md). No patient-level data are redistributed here (see [`data/README.md`](data/README.md)).
+Full environment setup, offline figure regeneration, CLI commands, and PhysioNet data access live in [`REPRODUCIBILITY.md`](REPRODUCIBILITY.md). No patient-level data are redistributed here (see [`data/README.md`](data/README.md)).
 
 ```bash
 git clone https://github.com/jhn-nt/phenotypes_of_care.git

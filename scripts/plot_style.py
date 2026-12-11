@@ -169,6 +169,8 @@ def plot_study_design_fig1(
     out_dir: str,
     stem: str = "fig1_study_design",
     formats: Sequence[str] = ("png", "pdf", "tiff"),
+    mimic_mouthcare_n: int = 7771,
+    mimic_turning_n: int = 7943,
 ) -> List[str]:
     """Rebuild Figure 1 (Study Design) cleanly with zero text overflow and connected arrows."""
     apply_publication_style()
@@ -193,7 +195,7 @@ def plot_study_design_fig1(
         [
             "Adults, mechanically ventilated \u226524 h",
             "First eligible ICU stay per patient",
-            "Mouthcare n = 7,771  |  Turning n = 7,943",
+            f"Mouthcare n = {mimic_mouthcare_n:,}  |  Turning n = {mimic_turning_n:,}",
         ],
         blue_bg,
         blue_ed,
@@ -472,16 +474,17 @@ def plot_spec_forest(
 
     handles, leg_labels = axes[0].get_legend_handles_labels()
     if suptitle:
+        leg_y = 0.955 if n_rows >= 8 else 0.935
+        top_rect = 0.915 if n_rows >= 8 else 0.875
         fig.suptitle(suptitle, fontweight="bold", fontsize=12.0, y=0.985)
         fig.legend(
             handles,
             leg_labels,
             loc="upper center",
-            bbox_to_anchor=(0.55, 0.935),
+            bbox_to_anchor=(0.55, leg_y),
             ncol=2,
             frameon=False,
         )
-        top_rect = 0.875
     else:
         fig.legend(
             handles,

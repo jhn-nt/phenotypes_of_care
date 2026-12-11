@@ -764,9 +764,13 @@ def test_run_robustness_suite_24_specs_and_sql_queries(tmp_path: Path) -> None:
     eicu_rob = pd.read_csv(out_dir / "eicu_robustness_summary.csv")
     assert mimic_rob[mimic_rob["process"] == "Mouthcare"].shape[0] == 15
     assert mimic_rob[mimic_rob["process"] == "Turning"].shape[0] == 15
-    assert eicu_rob[eicu_rob["process"] == "Glucose"].shape[0] == 9
-    assert eicu_rob[eicu_rob["process"] == "Pain"].shape[0] == 9
-    assert "Full-range tertiles" in set(eicu_rob["spec"])
+    assert eicu_rob[eicu_rob["process"] == "Glucose"].shape[0] == 11
+    assert eicu_rob[eicu_rob["process"] == "Pain"].shape[0] == 10
+    assert {
+        "Full-range APACHE IVa tertiles (Low)",
+        "Full-range APACHE IVa tertiles (Medium)",
+        "Full-range APACHE IVa tertiles (High)",
+    }.issubset(set(eicu_rob["spec"]))
 
     fig_dir = out_dir / "figures"
     for fig_name in [
@@ -778,3 +782,137 @@ def test_run_robustness_suite_24_specs_and_sql_queries(tmp_path: Path) -> None:
         "fig_s2_ece_by_quartile.png",
     ]:
         assert (fig_dir / fig_name).exists(), f"Missing generated robustness figure: {fig_name}"
+
+
+def test_src_modules_and_build_mimic_care_first_episode_guard(tmp_path: Path) -> None:
+    """Verify src/ package imports without xgboost, multi-episode vent guard, and logreg CV."""
+    from src import build_mimic_care, carepheno, robustness, stats as src_stats
+
+    # Multi-episode vent bug guard: 2-hour tail of ep1 [0, 3000] & opening of ep2 [7320, 10000]
+    vent = pd.DataFrame(
+        [
+            {"stay_id": 1, "itemid": 225792, "start_min": 0, "end_min": 3000},
+            {"stay_id": 1, "itemid": 225792, "start_min": 7320, "end_min": 10000},
+        ]
+    )
+    ev = pd.DataFrame(
+        [
+            {"stay_id": 1, "itemid": 226168, "offset_min": 60, "value": "Swab", "caregiver_id": 10},
+            {"stay_id": 1, "itemid": 226168, "offset_min": 240, "value": "Brush", "caregiver_id": 11},
+            {"stay_id": 1, "itemid": 226168, "offset_min": 1500, "value": "Swab", "caregiver_id": 10},
+            # Incomplete 2-hour tail of ep1 (day 3: 2880..4320 exceeds vend=3000) -> must drop!
+            {"stay_id": 1, "itemid": 226168, "offset_min": 2900, "value": "Swab", "caregiver_id": 12},
+            # Re-intubation episode 2 -> must drop under first-episode rule!
+            {"stay_id": 1, "itemid": 226168, "offset_min": 7500, "value": "Swab", "caregiver_id": 13},
+        ]
+    )
+    proxy = build_mimic_care.build_proxy_table(ev, vent, itemid=226168)
+    assert list(proxy["day"]) == [1, 2]
+    assert list(proxy["item_volume"]) == [2, 1]
+    assert list(proxy["n_caregivers"]) == [2, 1]
+
+    # End-to-end src.carepheno + src.robustness synthetic smoke check (no xgboost needed)
+    mc_dir = tmp_path / "src_mc"
+    _make_synthetic_mimic_folder(mc_dir, seed=77, n_patients=200)
+    # Add glucose to vitals.pkl to test 35 vs 37 feature handling in BOTH src/ and scripts/
+    vit = pd.read_pickle(mc_dir / "vitals.pkl")
+    vit["glucose_min"] = 90.0
+    vit["glucose_max"] = 140.0
+    vit.to_pickle(mc_dir / "vitals.pkl")
+
+    df35 = carepheno.load_cohort(str(mc_dir), dedup=True, lab_glucose=False)
+    df37 = carepheno.load_cohort(str(mc_dir), dedup=True, lab_glucose=True)
+    assert "glucose_min" not in df35.columns
+    assert {"glucose_min", "glucose_max"}.issubset(df37.columns)
+
+    sc37 = run_mimic_analysis.load_mimic_folder(str(mc_dir), first_stay_only=True, lab_glucose=True)
+    assert {"glucose_min", "glucose_max"}.issubset(sc37.columns)
+    assert len([c for c in run_mimic_analysis.get_feature_cols(exclude_glucose=False) if c in sc37.columns]) == 37
+
+    data = carepheno.assign_quartiles(df35, scheme="era")
+    preds = carepheno.run_cv(data, seed=0, learner="logreg", n_folds=3, strata=["Low"])
+    assert not preds.empty and {"p_conv", "p_ref"}.issubset(preds.columns)
+    preds = preds.rename(columns={"p_conv": "p_conv_s0", "p_ref": "p_ref_s0"})
+    row, ps = robustness.summarise_spec(preds, n_boot=30, boot_seed=0)
+    assert len(ps) == 2 and np.isfinite(row["ref_Q1_minus_Q4"])
+    assert np.isfinite(src_stats.model_based_concordance(preds["p_conv_s0"].values[:30]))
+
+
+def test_eicu_four_csv_loader_and_privacy_hygiene_contracts(tmp_path: Path) -> None:
+    """Verify scripts/ 4-CSV eICU loader, clean revision notebook, SQL columns, and <10 masking."""
+    # 1. 4-CSV sql/eicu_extraction.sql layout in scripts/run_eicu_validation.py
+    e4 = tmp_path / "eicu4"
+    e4.mkdir()
+    rng = np.random.default_rng(55)
+    n = 120
+    co = pd.DataFrame(
+        {
+            "patientunitstayid": np.arange(1, n + 1),
+            "uniquepid": [f"P{i:04d}" for i in range(n)],
+            "stay_rank": 1,
+            "hospitalid": rng.choice([101, 102], size=n),
+            "unittype": "Med-Surg ICU",
+            "age_years": rng.integers(30, 85, size=n),
+            "gender": rng.choice(["Female", "Male"], size=n),
+            "ethnicity": rng.choice(["Caucasian", "African American"], size=n),
+            "unitdischargeoffset": rng.integers(1500, 8000, size=n),
+            "hospitaldischargeoffset": rng.integers(2000, 12000, size=n),
+            "hospital_expire_flag": rng.integers(0, 2, size=n),
+            "apache_iva": rng.integers(55, 115, size=n),
+            "intubated": rng.integers(0, 2, size=n),
+            "vent": rng.integers(0, 2, size=n),
+        }
+    )
+    for col in run_eicu_validation.APS_PRIMARY:
+        co[col] = rng.normal(50.0, 10.0, size=n)
+    co.to_csv(e4 / "eicu_cohort.csv", index=False)
+    daily = pd.DataFrame(
+        {
+            "patientunitstayid": np.repeat(np.arange(1, n + 1), 2),
+            "day": np.tile([1, 2], n),
+            "n_events": rng.integers(1, 8, size=2 * n),
+        }
+    )
+    daily.to_csv(e4 / "eicu_glucose_daily.csv", index=False)
+    pd.DataFrame({"patientunitstayid": [1, 2, 3]}).to_csv(e4 / "eicu_insulin.csv", index=False)
+
+    df_e, det_unit = run_eicu_validation.load_eicu_phenotype(str(e4), "Glucose", first_stay_only=True)
+    assert df_e is not None and det_unit == "hours" and len(df_e) == n
+    assert int(df_e["insulin_infusion"].sum()) == 3
+
+    # 2. SQL linkage columns contract
+    mimic_sql = (REPO_ROOT / "sql" / "mimic_extraction.sql").read_text(encoding="utf-8")
+    for col in ("icu.subject_id", "icu.hadm_id", "icustays.intime", "icustays.outtime", "admissions.deathtime", "anchor_year_group"):
+        assert col in mimic_sql, f"Missing required linkage column {col} in sql/mimic_extraction.sql"
+
+    # 3. Clean revision_analysis.ipynb (AST valid, no error outputs, no sandbox leaks, no em dashes)
+    nb_raw = (REPO_ROOT / "main" / "revision_analysis.ipynb").read_text(encoding="utf-8")
+    assert "/home/claude" not in nb_raw and "/mnt/user-data" not in nb_raw
+    assert "\u2014" not in nb_raw
+    nb = json.loads(nb_raw)
+    for idx, cell in enumerate(nb["cells"]):
+        if cell.get("cell_type") == "code":
+            ast.parse("".join(cell.get("source", [])))
+            assert cell.get("outputs", []) == [], f"Unexpected stored output in cell {idx}"
+
+    # 4. PhysioNet small-cell (<10) suppression check on quartile_characteristics.csv
+    for folder in ("results/revision_2026-12-09", "results/revision_2026-12-11"):
+        p = REPO_ROOT / folder / "quartile_characteristics.csv"
+        df_q = pd.read_csv(p, dtype=str)
+        n_map = {
+            (r["Care"], r["Severity"], q): int(float(r[q]))
+            for _, r in df_q[df_q["Variable"] == "N"].iterrows()
+            for q in ("Q1", "Q2", "Q3", "Q4")
+        }
+        for _, r in df_q.iterrows():
+            if str(r["Variable"]).endswith(", %"):
+                for q in ("Q1", "Q2", "Q3", "Q4"):
+                    val = str(r[q]).strip()
+                    if val == "<10":
+                        continue
+                    try:
+                        pct = float(val)
+                    except ValueError:
+                        continue
+                    est = round(pct * n_map[(r["Care"], r["Severity"], q)] / 100.0)
+                    assert est == 0 or est >= 10, f"Unsuppressed <10 cell in {folder}: {r['Care']} {r['Severity']} {r['Variable']} {q}={val} (est={est})"

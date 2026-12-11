@@ -20,7 +20,7 @@ Figure: Q1-minus-Q4 AUROC gap for the reference model (filled) and the conventio
 
 2. **Mouthcare: a large reference-model gap that is explained by calendar time.** Main analysis: reference gap 0.158 (95% CI 0.098 to 0.216) vs conventional 0.068 (95% CI 0.012 to 0.126); slope difference -0.025 (95% CI -0.041 to -0.011), p <0.001, negative in 100% of seeds. It survives repeat-stay removal, calibration method, exposure timing, exclusion of early deaths and quartiles within unit or SOFA value. But mouthcare quartiles track calendar era almost perfectly (low severity: 37.2% of Q1 vs 1.9% of Q4 admitted 2017-2019; 16.2% vs 57.0% admitted 2008-2010), so a model trained on Q1 is a model of recent patients. With quartiles formed within era, the reference-specific excess disappears: reference gap 0.097 (95% CI 0.038 to 0.157) vs conventional 0.076; slope difference p = 0.430 (within unit x era: p = 0.243). The reference-specific mouthcare result is therefore most consistent with temporal dataset shift, not with care quality.
 
-3. **What remains: all models discriminate worse in low-frequency mouthcare quartiles, within era.** Within era, the conventional model's gap is 0.076 (95% CI 0.019 to 0.134) (p = 0.008); within unit x era 0.082 (95% CI 0.020 to 0.142). A reference model trained on a random 25% shows a similar gap (0.077 (95% CI 0.016 to 0.137)). Case mix does not explain it: model-based concordance, the AUROC the case mix alone would allow, is flat across quartiles (reference model 0.594 in Q1, 0.594 in Q4), while observed AUROC falls (0.700 to 0.568, median over seeds). This is a real but modest and model-agnostic finding about mouthcare at low severity only. It does not hold for turning or for medium and high severity.
+3. **What remains: all models discriminate worse in low-frequency mouthcare quartiles, within era.** Within era, the conventional model's gap is 0.076 (95% CI 0.019 to 0.134) (p = 0.008); within unit x era 0.082 (95% CI 0.020 to 0.142). A reference model trained on a random 25% shows a similar gap (0.077 (95% CI 0.016 to 0.137)). Case mix does not explain it: across-stratum (`MAIN`) model-based concordance is flat across quartiles (reference model 0.594 in Q1, 0.594 in Q4; conventional 0.601 in Q1, 0.596 in Q4), while observed per-seed median AUROC falls (reference 0.700 to 0.568; within-era conventional 0.693 to 0.624). This is a real but modest and model-agnostic finding about mouthcare at low severity only under the primary non-swab definition (see `results/revision_2026-12-11/` for the swab-inclusive sensitivity analysis). It does not hold for turning or for medium and high severity.
 
 4. **Q4-trained control.** A reference model trained on Q4 shows no gap (-0.003 (95% CI -0.070 to 0.057)): it is no better in Q4 than in Q1. Q4 patients are harder to predict whichever group the model is trained on.
 
@@ -35,7 +35,8 @@ Figure: Q1-minus-Q4 AUROC gap for the reference model (filled) and the conventio
 ## Problems found in the code along the way
 
 - Glucose appears in both `vitals.pkl` and `lab.pkl`, so the notebook's merge renamed it and the models ran on 35 predictors, not the 37 described. Restoring laboratory glucose changes little (reference gap 0.147).
-- Package versions here (xgboost 3.4, scikit-learn 1.9, pandas 3.0) are newer than `requirements.txt`; the notebook's seed-42 results were reproduced exactly with them.
+- Package versions used in this run (`xgboost==3.4.1`, `scikit-learn==1.9.1`, `pandas==3.0.5`) are pinned in `requirements.txt`; the notebook's seed-42 results were reproduced exactly with them.
+- Privacy compliance: 5 High-SOFA `Race: Asian` cells in `quartile_characteristics.csv` with implied counts below 10 are suppressed as `<10`.
 
 ## Not done
 
@@ -52,7 +53,7 @@ The original eICU files and their extraction code were not available, so the eIC
 
 Figure: Q1-minus-Q4 AUROC gap in eICU for the reference model (filled) and the conventional model (open), with 95% bootstrap intervals, 20 cross-validation seeds per analysis.
 
-1. **Glycemic monitoring: no meaningful gradient.** Reference gap 0.017 (95% CI -0.001 to 0.035), conventional 0.010 (95% CI -0.008 to 0.028); slope difference -0.002, p = 0.028, statistically detectable only because n is large and far smaller than the submitted 0.808 to 0.605 decline. Within hospital: reference 0.018 (95% CI -0.000 to 0.038). Excluding insulin-infusion patients removes it entirely.
+1. **Glycemic monitoring: no meaningful gradient.** Reference gap 0.017 (95% CI -0.001 to 0.035), conventional 0.010 (95% CI -0.008 to 0.028); slope difference -0.002, p = 0.028, statistically detectable only because n is large and far smaller than the submitted 0.808 to 0.605 decline. Within hospital: reference 0.018 (95% CI -0.000 to 0.038; slope difference -0.005, p <0.001). Excluding insulin-infusion patients eliminates the Q1-Q4 gap (-0.004, p = 0.684; tiny residual slope difference -0.0025, p = 0.019).
 
 2. **Pain reassessment: a modest, model-agnostic gradient.** Reference gap 0.085 (95% CI 0.046 to 0.125), conventional 0.059 (95% CI 0.021 to 0.095); slope difference p = 0.020. Within hospital the reference-specific excess is no longer significant (slope difference p = 0.381) but the conventional model still discriminates less well in Q4: 0.040 (95% CI 0.004 to 0.076). This mirrors low-severity mouthcare in MIMIC.
 

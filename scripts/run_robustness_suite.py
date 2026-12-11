@@ -42,8 +42,7 @@ from scripts.run_eicu_validation import (  # noqa: E402
     PHENOTYPES as EICU_PHENOTYPES,
     RACE_LABELS as EICU_RACE_LABELS,
     WINDOWS as EICU_WINDOWS,
-    load_eicu_csv,
-    resolve_eicu_csv,
+    load_eicu_phenotype,
 )
 from scripts.run_mimic_analysis import (  # noqa: E402
     FREQ_COL,
@@ -71,13 +70,21 @@ def compute_calibration_metrics(y_true: Sequence[float], y_prob: Sequence[float]
             "ece": float("nan"),
             "model_based_concordance": float("nan"),
         }
-    logit = np.log(yp / (1.0 - yp)).reshape(-1, 1)
-    lr = LogisticRegression(C=1e6, solver="lbfgs", max_iter=1000)
-    lr.fit(logit, yt)
-    slope = float(lr.coef_[0, 0])
-    intercept = float(lr.intercept_[0])
+    logit = np.log(yp / (1.0 - yp))
+    try:
+        import statsmodels.api as sm
+
+        slope = float(sm.GLM(yt, sm.add_constant(logit), family=sm.families.Binomial()).fit().params[1])
+        intercept = float(
+            sm.GLM(yt, np.ones((len(yt), 1)), family=sm.families.Binomial(), offset=logit).fit().params[0]
+        )
+    except Exception:
+        lr = LogisticRegression(C=1e6, solver="lbfgs", max_iter=1000)
+        lr.fit(logit.reshape(-1, 1), yt)
+        slope = float(lr.coef_[0, 0])
+        intercept = float(lr.intercept_[0])
     brier = float(brier_score_loss(yt, yp))
-    ece = compute_ece(yt, yp, n_bins=10, strategy="uniform")
+    ece = compute_ece(yt, yp, n_bins=10, strategy="quantile")
 
     # Model-based concordance (van Klaveren et al., 2016): expected AUROC under predicted risks alone
     rng = np.random.default_rng(42)
@@ -381,17 +388,39 @@ def run_mimic_15_specs(
     ]
 
     for care, folder in inputs:
-        raw_first = load_mimic_folder(folder, first_stay_only=True)
-        raw_all = load_mimic_folder(folder, first_stay_only=False)
+        raw_cache: Dict[Tuple[bool, str, bool], pd.DataFrame] = {}
+
+        def _get_raw(first_stay: bool, exposure: str, inc_glu: bool, _folder: str = folder) -> pd.DataFrame:
+            key = (first_stay, exposure, inc_glu)
+            if key not in raw_cache:
+                raw_cache[key] = load_mimic_folder(
+                    _folder,
+                    first_stay_only=first_stay,
+                    exposure=exposure,
+                    lab_glucose=inc_glu,
+                )
+            return raw_cache[key].copy()
 
         for spec_name, grp_name, first_stay, insample, q_cols, inc_glu, ref_mode, m_type, filter_mode in mimic_specs:
-            base_raw = raw_first.copy() if first_stay else raw_all.copy()
+            exposure = "day1" if filter_mode == "day1" else ("day1_2" if filter_mode == "landmark48" else "stay")
+            base_raw = _get_raw(first_stay, exposure, inc_glu)
             feats = feats_37 if inc_glu else feats_35
-            if filter_mode == "landmark48" and "los_icu" in base_raw.columns:
-                base_raw = base_raw[pd.to_numeric(base_raw["los_icu"], errors="coerce") >= 2.0].copy()
-            elif filter_mode == "excl72" and "los_icu" in base_raw.columns:
-                early_death = (base_raw[MORTALITY] == 1) & (pd.to_numeric(base_raw["los_icu"], errors="coerce") < 3.0)
-                base_raw = base_raw[~early_death].copy()
+            if filter_mode == "landmark48":
+                if "hours_to_death" in base_raw.columns and base_raw["hours_to_death"].notna().any():
+                    base_raw = base_raw[
+                        (base_raw["hours_to_death"].isna() | (base_raw["hours_to_death"] >= 48.0))
+                        & (base_raw["icu_hours"] >= 48.0)
+                    ].copy()
+                elif "los_icu" in base_raw.columns:
+                    base_raw = base_raw[pd.to_numeric(base_raw["los_icu"], errors="coerce") >= 2.0].copy()
+            elif filter_mode == "excl72":
+                if "hours_to_death" in base_raw.columns and base_raw["hours_to_death"].notna().any():
+                    base_raw = base_raw[
+                        base_raw["hours_to_death"].isna() | (base_raw["hours_to_death"] >= 72.0)
+                    ].copy()
+                elif "los_icu" in base_raw.columns:
+                    early_death = (base_raw[MORTALITY] == 1) & (pd.to_numeric(base_raw["los_icu"], errors="coerce") < 3.0)
+                    base_raw = base_raw[~early_death].copy()
 
             data, avail = assign_mimic_groups(base_raw, feature_cols=feats, within_era=False)
             # Re-assign quartiles using exact spec grouping columns when available
@@ -492,21 +521,22 @@ def run_eicu_9_specs(
         ("First stay, in-sample calibration", "Data handling", True, True, False, "Q1", None, QUARTILES),
         ("All stays, in-sample calibration", "Data handling", False, True, False, "Q1", None, QUARTILES),
         ("Primary: quartiles within hospital", "Primary", True, False, True, "Q1", None, QUARTILES),
-        ("Control: Q4-trained reference", "Controls", True, False, True, "Q4", None, QUARTILES),
-        ("Ventilated patients only", "Sensitivity", True, False, True, "Q1", "ventilated", QUARTILES),
-        ("Without insulin infusion", "Sensitivity", True, False, True, "Q1", "no_insulin", QUARTILES),
-        ("Full-range tertiles", "Sensitivity", True, False, True, "Q1", "full_range", ["T1", "T2", "T3"]),
+        ("Control: Q4-trained reference", "Controls", True, False, False, "Q4", None, QUARTILES),
+        ("Ventilated patients only", "Sensitivity", True, False, False, "Q1", "ventilated", QUARTILES),
+        ("Without insulin infusion", "Sensitivity", True, False, False, "Q1", "no_insulin", QUARTILES),
+        ("Full-range APACHE IVa tertiles", "Sensitivity", True, False, False, "Q1", "full_range", QUARTILES),
     ]
 
-    for care, candidates in EICU_PHENOTYPES.items():
-        path = resolve_eicu_csv(eicu_dir, candidates)
-        if path is None:
+    for care in EICU_PHENOTYPES:
+        raw_first, _ = load_eicu_phenotype(eicu_dir, care, first_stay_only=True)
+        if raw_first is None:
             continue
-        raw_first = load_eicu_csv(path, first_stay_only=True)
-        raw_all = load_eicu_csv(path, first_stay_only=False)
+        raw_all, _ = load_eicu_phenotype(eicu_dir, care, first_stay_only=False)
         lo, hi = EICU_WINDOWS[care]
 
         for spec_name, grp_name, first_stay, insample, within_hosp, ref_mode, filt, labels in eicu_specs:
+            if filt == "no_insulin" and care.lower() != "glucose":
+                continue
             base = raw_first.copy() if first_stay else raw_all.copy()
             base = base.dropna(subset=["apache_iva", FREQ_COL]).copy()
             base["apache_iva"] = pd.to_numeric(base["apache_iva"], errors="coerce")
@@ -515,53 +545,67 @@ def run_eicu_9_specs(
             elif filt == "no_insulin" and "insulin_infusion" in base.columns:
                 base = base[base["insulin_infusion"] == 0].copy()
 
-            if filt != "full_range":
-                base = base[(base["apache_iva"] >= lo) & (base["apache_iva"] < hi)].copy()
-                bands = np.arange(lo, hi + 10, 10)
+            if filt == "full_range":
+                cuts = base["apache_iva"].quantile([1.0 / 3.0, 2.0 / 3.0]).values
+                tertile_bounds = [
+                    ("Low", 0.0, float(cuts[0])),
+                    ("Medium", float(cuts[0]), float(cuts[1])),
+                    ("High", float(cuts[1]), 1000.0),
+                ]
             else:
-                amin = int(np.floor(base["apache_iva"].min() / 10.0) * 10)
-                amax = int(np.ceil(base["apache_iva"].max() / 10.0) * 10) + 10
-                bands = np.arange(amin, max(amax, amin + 20), 10)
+                tertile_bounds = [("Window", float(lo), float(hi))]
 
-            base["_band"] = pd.cut(base["apache_iva"], bins=bands, include_lowest=True)
-            gcols = ["_band", "hospitalid"] if (within_hosp and "hospitalid" in base.columns) else ["_band"]
-            id_col = "patientunitstayid" if "patientunitstayid" in base.columns else base.columns[0]
-            base = assign_care_quartiles(base, freq_col=FREQ_COL, group_cols=gcols, id_col=id_col, min_group_size=6, labels=labels)
-            base = base.dropna(subset=["quartile"]).reset_index(drop=True)
-            avail = [c for c in APS_PRIMARY if c in base.columns]
-            if len(base) < max(32, n_folds * 6):
-                summary_rows.append({"process": care, "spec": spec_name, "group": grp_name, "conv_gap": np.nan, "conv_lo": np.nan, "conv_hi": np.nan, "ref_gap": np.nan, "ref_lo": np.nan, "ref_hi": np.nan, "slope_diff": np.nan, "slope_p": ""})
-                continue
+            for stratum_label, s_lo, s_hi in tertile_bounds:
+                sub = base[(base["apache_iva"] >= s_lo) & (base["apache_iva"] < s_hi)].copy()
+                sub["_band"] = ((sub["apache_iva"] - s_lo) // 10).astype(int)
+                gcols = ["_band", "hospitalid"] if (within_hosp and "hospitalid" in sub.columns) else ["_band"]
+                id_col = "patientunitstayid" if "patientunitstayid" in sub.columns else sub.columns[0]
+                sub = assign_care_quartiles(
+                    sub, freq_col=FREQ_COL, group_cols=gcols, id_col=id_col, min_group_size=8, labels=labels
+                )
+                sub = sub.dropna(subset=["quartile"]).reset_index(drop=True)
+                avail = [c for c in APS_PRIMARY if c in sub.columns]
+                row_spec = f"{spec_name} ({stratum_label})" if filt == "full_range" else spec_name
+                if len(sub) < max(32, n_folds * 6):
+                    summary_rows.append({
+                        "process": care, "spec": row_spec, "severity": stratum_label, "group": grp_name,
+                        "conv_gap": np.nan, "conv_lo": np.nan, "conv_hi": np.nan,
+                        "ref_gap": np.nan, "ref_lo": np.nan, "ref_hi": np.nan,
+                        "slope_diff": np.nan, "slope_p": "",
+                    })
+                    continue
 
-            res = _fit_and_predict_spec(
-                base, avail, labels, seeds=seeds, n_folds=n_folds, cal_fraction=cal_fraction,
-                in_sample_cal=insample, ref_mode=ref_mode, model_type=model_type, estimator_factory=estimator_factory,
-            )
-            stats_d = _bootstrap_gap_and_slope_p(res["y"], res["quartile"], res["oof_conv"], res["oof_ref"], labels, n_boot=n_boot, seed=seeds[0])
-            summary_rows.append({"process": care, "spec": spec_name, "group": grp_name, **stats_d})
-            for sr in res["per_seed"]:
-                per_seed_rows.append({"process": care, "spec": spec_name, **sr})
+                res = _fit_and_predict_spec(
+                    sub, avail, labels, seeds=seeds, n_folds=n_folds, cal_fraction=cal_fraction,
+                    in_sample_cal=insample, ref_mode=ref_mode, model_type=model_type, estimator_factory=estimator_factory,
+                )
+                stats_d = _bootstrap_gap_and_slope_p(
+                    res["y"], res["quartile"], res["oof_conv"], res["oof_ref"], labels, n_boot=n_boot, seed=seeds[0]
+                )
+                summary_rows.append({"process": care, "spec": row_spec, "severity": stratum_label, "group": grp_name, **stats_d})
+                for sr in res["per_seed"]:
+                    per_seed_rows.append({"process": care, "spec": row_spec, "severity": stratum_label, **sr})
 
-            if spec_name == "Primary: quartiles within hospital":
-                tost_rows.extend(_collect_tost_rows(base, res["y"], res["oof_conv"], res["oof_ref"], "eICU-CRD", care, "race", EICU_RACE_LABELS, "gender" if "gender" in base.columns else None, n_boot=n_boot, tost_margin=tost_margin, seed=seeds[0]))
-                # Hospital split-half replication
-                if "hospitalid" in base.columns:
-                    hosps = np.sort(base["hospitalid"].dropna().unique())
-                    if len(hosps) >= 2:
-                        rng_h = np.random.default_rng(seeds[0])
-                        for sp_i in range(1, n_splits_half + 1):
-                            perm_h = rng_h.permutation(hosps)
-                            mid = len(perm_h) // 2
-                            for half_name, hset in [("A", set(perm_h[:mid])), ("B", set(perm_h[mid:]))]:
-                                sub_h = base[base["hospitalid"].isin(hset)].reset_index(drop=True)
-                                if len(sub_h) < max(24, n_folds * 5):
-                                    continue
-                                rh = _fit_and_predict_spec(
-                                    sub_h, avail, QUARTILES, seeds=[seeds[0]], n_folds=n_folds, cal_fraction=cal_fraction,
-                                    in_sample_cal=False, ref_mode="Q1", model_type=model_type, estimator_factory=estimator_factory,
-                                )
-                                sth = _bootstrap_gap_and_slope_p(rh["y"], rh["quartile"], rh["oof_conv"], rh["oof_ref"], QUARTILES, n_boot=min(n_boot, 200), seed=seeds[0] + sp_i)
-                                split_rows.append({"process": care, "split": sp_i, "half": half_name, "n": len(sub_h), **sth})
+                if spec_name == "Primary: quartiles within hospital":
+                    tost_rows.extend(_collect_tost_rows(sub, res["y"], res["oof_conv"], res["oof_ref"], "eICU-CRD", care, "race", EICU_RACE_LABELS, "gender" if "gender" in sub.columns else None, n_boot=n_boot, tost_margin=tost_margin, seed=seeds[0]))
+                    # Hospital split-half replication
+                    if "hospitalid" in sub.columns:
+                        hosps = np.sort(sub["hospitalid"].dropna().unique())
+                        if len(hosps) >= 2:
+                            rng_h = np.random.default_rng(seeds[0])
+                            for sp_i in range(1, n_splits_half + 1):
+                                perm_h = rng_h.permutation(hosps)
+                                mid = len(perm_h) // 2
+                                for half_name, hset in [("A", set(perm_h[:mid])), ("B", set(perm_h[mid:]))]:
+                                    sub_h = sub[sub["hospitalid"].isin(hset)].reset_index(drop=True)
+                                    if len(sub_h) < max(24, n_folds * 5):
+                                        continue
+                                    rh = _fit_and_predict_spec(
+                                        sub_h, avail, QUARTILES, seeds=[seeds[0]], n_folds=n_folds, cal_fraction=cal_fraction,
+                                        in_sample_cal=False, ref_mode="Q1", model_type=model_type, estimator_factory=estimator_factory,
+                                    )
+                                    sth = _bootstrap_gap_and_slope_p(rh["y"], rh["quartile"], rh["oof_conv"], rh["oof_ref"], QUARTILES, n_boot=min(n_boot, 200), seed=seeds[0] + sp_i)
+                                    split_rows.append({"process": care, "split": sp_i, "half": half_name, "n": len(sub_h), **sth})
 
     os.makedirs(out_dir, exist_ok=True)
     out = {

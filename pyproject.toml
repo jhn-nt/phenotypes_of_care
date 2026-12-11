@@ -39,6 +39,7 @@ modeling = [
 notebooks = [
     "jupyter>=1.0",
     "ipykernel>=6.0",
+    "pillow>=10.0",
 ]
 dev = [
     "pytest>=7.4",
@@ -56,7 +57,7 @@ phenotypes-figures = "scripts.generate_figures:main"
 Repository = "https://github.com/jhn-nt/phenotypes_of_care"
 
 [tool.setuptools.packages.find]
-include = ["scripts*"]
+include = ["scripts*", "src*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -129,9 +129,16 @@ def load_eicu_csv(path: str, first_stay_only: bool = True) -> pd.DataFrame:
     df[MORTALITY] = df[MORTALITY].astype(int)
 
     if first_stay_only and "uniquepid" in df.columns:
-        time_col = "hospitaladmitoffset" if "hospitaladmitoffset" in df.columns else None
-        stay_col = "patientunitstayid" if "patientunitstayid" in df.columns else df.columns[0]
-        df = deduplicate_first_stay(df, subject_col="uniquepid", time_col=time_col, stay_col=stay_col)
+        if "stay_rank" in df.columns:
+            df = (
+                df.sort_values(["uniquepid", "stay_rank"])
+                .drop_duplicates("uniquepid", keep="first")
+                .reset_index(drop=True)
+            )
+        else:
+            time_col = "hospitaladmitoffset" if "hospitaladmitoffset" in df.columns else None
+            stay_col = "patientunitstayid" if "patientunitstayid" in df.columns else df.columns[0]
+            df = deduplicate_first_stay(df, subject_col="uniquepid", time_col=time_col, stay_col=stay_col)
 
     if "ethnicity" in df.columns:
         df["race"] = df["ethnicity"].map(map_eicu_race)
@@ -146,6 +153,82 @@ def load_eicu_csv(path: str, first_stay_only: bool = True) -> pd.DataFrame:
     return df.reset_index(drop=True)
 
 
+def load_eicu_phenotype(
+    eicu_dir: str,
+    care: str,
+    first_stay_only: bool = True,
+    exposure: str = "stay",
+) -> Tuple[Optional[pd.DataFrame], str]:
+    """Load one eICU phenotype from either the 4-CSV sql/eicu_extraction.sql layout (hours)
+    or a legacy single-CSV extract (feats_*.csv / *_combined.csv).
+
+    Returns (dataframe_or_None, detected_interval_unit).
+    """
+    slug = care.lower()
+    cohort_path = os.path.join(eicu_dir, "eicu_cohort.csv")
+    daily_path = os.path.join(eicu_dir, f"eicu_{slug}_daily.csv")
+    if os.path.exists(cohort_path) and os.path.exists(daily_path):
+        co = pd.read_csv(cohort_path)
+        ev_full = pd.read_csv(daily_path)
+        if exposure == "day1":
+            ev = ev_full[ev_full["day"] == 1].copy()
+        elif exposure == "stay":
+            ev = ev_full.copy()
+        else:
+            raise ValueError(f"Unknown eICU exposure window: {exposure!r}")
+        ev["interval"] = 24.0 / ev["n_events"]
+        agg = (
+            ev.groupby("patientunitstayid")
+            .agg(
+                average_item_interval=("interval", "mean"),
+                item_volume=("n_events", "sum"),
+                icu_days_with_events=("day", "count"),
+            )
+            .reset_index()
+        )
+        has_any = ev_full["patientunitstayid"].unique()
+        d = co[co["patientunitstayid"].isin(has_any)].copy()
+        if first_stay_only and "uniquepid" in d.columns:
+            sort_cols = (
+                ["uniquepid", "stay_rank"]
+                if "stay_rank" in d.columns
+                else ["uniquepid", "patientunitstayid"]
+            )
+            d = d.sort_values(sort_cols).drop_duplicates("uniquepid", keep="first")
+        d = d.merge(agg, on="patientunitstayid", how="left")
+        ins_path = os.path.join(eicu_dir, "eicu_insulin.csv")
+        if os.path.exists(ins_path):
+            ins = pd.read_csv(ins_path)
+            d["insulin_infusion"] = d["patientunitstayid"].isin(ins["patientunitstayid"]).astype(int)
+        else:
+            d["insulin_infusion"] = 0
+        if {"intubated", "vent"}.issubset(d.columns):
+            d["mechanically_ventilated"] = (
+                d[["intubated", "vent"]].fillna(0).max(axis=1) > 0
+            ).astype(int)
+        if MORTALITY not in d.columns and "hospitaldischargestatus" in d.columns:
+            d[MORTALITY] = (
+                d["hospitaldischargestatus"].astype(str).str.lower().isin({"expired", "1", "true"})
+            ).astype(int)
+        d[MORTALITY] = pd.to_numeric(d[MORTALITY], errors="coerce")
+        d = d.dropna(subset=[MORTALITY]).copy()
+        d[MORTALITY] = d[MORTALITY].astype(int)
+        if "hospitaldischargeoffset" in d.columns:
+            d["hours_to_death"] = np.where(d[MORTALITY] == 1, d["hospitaldischargeoffset"] / 60.0, np.nan)
+        d["race"] = d["ethnicity"].map(map_eicu_race) if "ethnicity" in d.columns else "Other"
+        for col in APS_PRIMARY:
+            if col in d.columns:
+                d[col] = pd.to_numeric(d[col], errors="coerce")
+                d.loc[d[col] < 0, col] = np.nan
+        return d.reset_index(drop=True), "hours"
+
+    candidates = PHENOTYPES.get(care, ())
+    csv_path = resolve_eicu_csv(eicu_dir, candidates)
+    if csv_path is None:
+        return None, "minutes"
+    return load_eicu_csv(csv_path, first_stay_only=first_stay_only), "minutes"
+
+
 def prep_eicu_window(
     df: pd.DataFrame,
     lo: int,
@@ -158,8 +241,7 @@ def prep_eicu_window(
     d = df.dropna(subset=[sev_col, FREQ_COL]).copy()
     d[sev_col] = pd.to_numeric(d[sev_col], errors="coerce")
     d = d[(d[sev_col] >= lo) & (d[sev_col] < hi)].copy()
-    bands = np.arange(lo, hi + band_width, band_width)
-    d["_band"] = pd.cut(d[sev_col], bins=bands, include_lowest=True)
+    d["_band"] = ((d[sev_col] - lo) // band_width).astype(int)
     group_cols = ["_band", "hospitalid"] if (within_hospital and "hospitalid" in d.columns) else ["_band"]
     id_col = "patientunitstayid" if "patientunitstayid" in d.columns else d.columns[0]
     d = assign_care_quartiles(d, freq_col=FREQ_COL, group_cols=group_cols, id_col=id_col, min_group_size=8)
@@ -754,14 +836,17 @@ def run_eicu_validation(
         )
 
     datasets: Dict[str, pd.DataFrame] = {}
-    for care, candidates in PHENOTYPES.items():
-        csv_path = resolve_eicu_csv(eicu_dir, candidates)
-        if csv_path is not None:
-            datasets[care] = load_eicu_csv(csv_path, first_stay_only=first_stay)
+    detected_units: Dict[str, str] = {}
+    for care in PHENOTYPES:
+        df_loaded, det_unit = load_eicu_phenotype(eicu_dir, care, first_stay_only=first_stay)
+        if df_loaded is not None:
+            datasets[care] = df_loaded
+            detected_units[care] = det_unit
     if not datasets:
         raise FileNotFoundError(
-            f"No eICU phenotype CSVs found in {eicu_dir}. Expected feats_glucose.csv/glucose_combined.csv "
-            "or feats_pain.csv/pain_combined.csv."
+            f"No eICU phenotype CSVs found in {eicu_dir}. Expected either the 4-CSV layout "
+            "(eicu_cohort.csv + eicu_glucose_daily.csv / eicu_pain_daily.csv) or "
+            "feats_glucose.csv/glucose_combined.csv and feats_pain.csv/pain_combined.csv."
         )
 
     os.makedirs(out_dir, exist_ok=True)
@@ -807,7 +892,8 @@ def run_eicu_validation(
             estimator_factory=estimator_factory,
         )
         all_res[care] = res
-        desc_frames.append(describe_eicu_cohort(care, res["d_win"], interval_unit=interval_unit))
+        eff_unit = "hours" if detected_units.get(care) == "hours" else interval_unit
+        desc_frames.append(describe_eicu_cohort(care, res["d_win"], interval_unit=eff_unit))
 
     desc_df = pd.concat(desc_frames, ignore_index=True) if desc_frames else pd.DataFrame()
     summary_df, tost_df, ece_df = summarize_eicu_results(

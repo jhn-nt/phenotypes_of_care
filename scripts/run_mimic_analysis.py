@@ -155,7 +155,12 @@ def get_feature_cols(exclude_glucose: bool = True) -> List[str]:
     return cols
 
 
-def load_mimic_folder(folder: str, first_stay_only: bool = True) -> pd.DataFrame:
+def load_mimic_folder(
+    folder: str,
+    first_stay_only: bool = True,
+    exposure: str = "stay",
+    lab_glucose: bool = False,
+) -> pd.DataFrame:
     """Load and merge MIMIC-IV pickled tables from one phenotype directory."""
     if not folder or not os.path.exists(folder):
         raise FileNotFoundError(
@@ -166,6 +171,9 @@ def load_mimic_folder(folder: str, first_stay_only: bool = True) -> pd.DataFrame
         name: os.path.join(folder, f"{name}.pkl")
         for name in ["cohort", "sofa", "vitals", "lab", "gcs", "proxy", "comorbidities"]
     }
+    cohort_v2 = os.path.join(folder, "cohort_v2.pkl")
+    if os.path.exists(cohort_v2):
+        file_map["cohort"] = cohort_v2
     dfs: Dict[str, pd.DataFrame] = {}
     for name, path in file_map.items():
         if os.path.exists(path):
@@ -174,9 +182,18 @@ def load_mimic_folder(folder: str, first_stay_only: bool = True) -> pd.DataFrame
         if required not in dfs:
             raise FileNotFoundError(f"Required table {required}.pkl not found in {folder}")
 
+    proxy_full = dfs["proxy"]
+    if exposure == "day1":
+        proxy_use = proxy_full[proxy_full["day"] == 1]
+    elif exposure == "day1_2":
+        proxy_use = proxy_full[proxy_full["day"] <= 2]
+    elif exposure == "stay":
+        proxy_use = proxy_full
+    else:
+        raise ValueError(f"Unknown MIMIC exposure window: {exposure!r}")
+
     proxy_agg = (
-        dfs["proxy"]
-        .groupby(PATIENT_ID)
+        proxy_use.groupby(PATIENT_ID)
         .agg(
             average_item_interval=("average_item_interval", "mean"),
             item_volume=("item_volume", "sum"),
@@ -188,10 +205,14 @@ def load_mimic_folder(folder: str, first_stay_only: bool = True) -> pd.DataFrame
 
     optional_meta = [
         "subject_id",
+        "hadm_id",
         "intime",
+        "outtime",
+        "deathtime",
         "anchor_year_group",
         "first_careunit",
         "admission_age",
+        "gender",
         "los_icu",
         RACE_COL,
     ]
@@ -204,15 +225,46 @@ def load_mimic_folder(folder: str, first_stay_only: bool = True) -> pd.DataFrame
                 on=PATIENT_ID,
                 how="left",
             )
+    # Retain analytic stays with >=1 care event in whole-stay proxy; exposure alters only care interval
+    has_care = proxy_full.groupby(PATIENT_ID).size().rename("_has_care").reset_index()
+    merged = merged.merge(has_care, on=PATIENT_ID, how="inner").drop(columns="_has_care")
     merged = merged.merge(proxy_agg, on=PATIENT_ID, how="left")
 
-    if first_stay_only and "subject_id" in merged.columns:
-        merged = deduplicate_first_stay(
-            merged,
-            subject_col="subject_id",
-            time_col="intime",
-            stay_col=PATIENT_ID,
-        )
+    if lab_glucose and "glucose_min_y" in merged.columns and "glucose_max_y" in merged.columns:
+        merged = merged.rename(columns={"glucose_min_y": "glucose_min", "glucose_max_y": "glucose_max"})
+
+    for col in ("intime", "outtime", "deathtime"):
+        if col in merged.columns:
+            merged[col] = pd.to_datetime(merged[col], errors="coerce")
+
+    if first_stay_only:
+        if "subject_id" not in merged.columns:
+            import warnings
+
+            warnings.warn(
+                "first_stay_only=True requested, but cohort table lacks 'subject_id'; "
+                "re-extract using updated sql/mimic_extraction.sql.",
+                UserWarning,
+                stacklevel=2,
+            )
+        else:
+            merged = deduplicate_first_stay(
+                merged,
+                subject_col="subject_id",
+                time_col="intime",
+                stay_col=PATIENT_ID,
+            )
+
+    if {"deathtime", "intime"}.issubset(merged.columns):
+        merged["hours_to_death"] = (merged["deathtime"] - merged["intime"]).dt.total_seconds() / 3600.0
+    else:
+        merged["hours_to_death"] = np.nan
+    if {"outtime", "intime"}.issubset(merged.columns):
+        merged["icu_hours"] = (merged["outtime"] - merged["intime"]).dt.total_seconds() / 3600.0
+    elif "los_icu" in merged.columns:
+        merged["icu_hours"] = pd.to_numeric(merged["los_icu"], errors="coerce") * 24.0
+    else:
+        merged["icu_hours"] = np.nan
 
     if RACE_COL in merged.columns:
         merged["race_group"] = merged[RACE_COL].map(RACE_MAP)
@@ -967,7 +1019,11 @@ def run_mimic_analysis(
     cd_results: Dict[str, pd.DataFrame] = {}
 
     for care, folder in inputs:
-        raw_df = load_mimic_folder(folder, first_stay_only=first_stay)
+        raw_df = load_mimic_folder(
+            folder,
+            first_stay_only=first_stay,
+            lab_glucose=not exclude_glucose,
+        )
         data, feats = assign_mimic_groups(raw_df, feature_cols=feature_cols, within_era=within_era)
         cohorts[care] = data
         avail_feats[care] = feats

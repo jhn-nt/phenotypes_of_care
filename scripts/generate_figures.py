@@ -10,10 +10,12 @@ Default invocation requires zero patient data and reproduces:
 - fig_s1_cohort_overview.{png,pdf}: Supplementary Figure S1 overview of the
   four deduplicated Table 1 analytic cohorts and mortality rates.
 
-Optional CSV inputs render the full multi-specification and TOST figures:
-- --mimic-spec-csv: full MIMIC-IV specification forest (fig2_mimic_specifications).
-- --eicu-spec-csv: full eICU-CRD specification forest (fig3_eicu_specifications).
-- --tost-csv: care-process vs demographic TOST comparison (fig4_tost_comparison).
+When committed aggregate result CSVs exist under results/revision_2026-12-09/
+(or via --mimic-spec-csv / --eicu-spec-csv), also renders the full manuscript
+multi-specification forest plots:
+- fig2_mimic_forest.{png,pdf}: all 15 MIMIC-IV low-SOFA specifications.
+- fig3_eicu_forest.{png,pdf}: all 8 eICU window specifications plus the 3
+  full-range APACHE IVa tertiles (11 rows total).
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import matplotlib
+import numpy as np
 import pandas as pd
 
 if "ipykernel" not in sys.modules and "MPLBACKEND" not in os.environ:
@@ -148,13 +151,147 @@ TABLE2_EICU: Dict[str, List[Dict[str, object]]] = {
     ],
 }
 
+MIMIC_SPEC_ORDER: List[Tuple[str, str, str]] = [
+    ("MAIN_first_stay_holdout", "Unadjusted: first stay, held-out calibration", "Unadjusted"),
+    ("A_legacy_all_stays_insample", "All stays, in-sample calibration", "Ablation"),
+    ("A_all_stays_holdout", "All stays, held-out calibration", "Ablation"),
+    ("A_first_stay_insample", "First stay, in-sample calibration", "Ablation"),
+    ("C_ref_trained_on_random25", "Control: reference on random 25%", "Controls"),
+    ("C_ref_trained_on_Q4", "Control: reference on Q4", "Controls"),
+    ("S_exposure_day1", "Care measured on ICU day 1", "Exposure"),
+    ("S_landmark48_exposure_day1_2", "Landmark at 48 h (days 1-2)", "Exposure"),
+    ("S_exclude_deaths_72h", "Deaths within 72 h excluded", "Exposure"),
+    ("S_quartiles_within_sofa_point", "Quartiles within SOFA value", "Quartiles"),
+    ("S_quartiles_within_unit", "Quartiles within ICU unit", "Quartiles"),
+    ("S_quartiles_within_era", "Primary: quartiles within calendar era", "Primary"),
+    ("S_quartiles_within_unit_era", "Quartiles within unit and era", "Quartiles"),
+    ("S_lab_glucose_37_features", "Glucose added (37 predictors)", "Model"),
+    ("S_logistic_regression", "Logistic regression", "Model"),
+]
+
+EICU_SPEC_ORDER: List[Tuple[str, str, str, str]] = [
+    ("MAIN_window_band_quartiles", "Window", "Unadjusted: APACHE IVa window", "Unadjusted"),
+    ("C_ref_trained_on_random25", "Window", "Control: reference on random 25%", "Controls"),
+    ("C_ref_trained_on_Q4", "Window", "Control: reference on Q4", "Controls"),
+    ("S_exposure_day1", "Window", "Care measured on ICU day 1", "Exposure"),
+    ("S_exclude_deaths_72h", "Window", "Deaths within 72 h excluded", "Exposure"),
+    ("S_quartiles_within_hospital", "Window", "Primary: quartiles within hospital", "Primary"),
+    ("S_ventilated_only", "Window", "Mechanically ventilated only", "Subgroup"),
+    ("S_no_insulin_infusion", "Window", "No insulin infusion", "Subgroup"),
+    ("S_full_range_apache_tertiles", "Low", "Full-range tertiles: Low APACHE", "Tertiles"),
+    ("S_full_range_apache_tertiles", "Medium", "Full-range tertiles: Medium APACHE", "Tertiles"),
+    ("S_full_range_apache_tertiles", "High", "Full-range tertiles: High APACHE", "Tertiles"),
+]
+
+
+def _fmt_p(val: object) -> str:
+    if pd.isna(val):
+        return ""
+    p = float(val)
+    if p < 0.001:
+        return "<0.001"
+    if p < 0.05:
+        return f"{p:.3f}"
+    return f"{p:.2f}"
+
+
+def _build_mimic_forest_panels(csv_path: str) -> Tuple[List[Tuple[str, str, pd.DataFrame]], str]:
+    """Build 2-panel (Mouthcare, Turning) Low-SOFA forest DataFrames from revision CSV."""
+    df = pd.read_csv(csv_path)
+    low = df[df["severity"] == "Low"].copy()
+    panels: List[Tuple[str, str, pd.DataFrame]] = []
+    for idx, (care_key, title) in enumerate([("Mouthcare", "MIMIC-IV: Mouthcare (low SOFA)"), ("Turning", "MIMIC-IV: Turning (low SOFA)")]):
+        sub = low[low["care"] == care_key].set_index("spec")
+        rows: List[Dict[str, object]] = []
+        for spec_key, label, group in MIMIC_SPEC_ORDER:
+            if spec_key in sub.index:
+                r = sub.loc[spec_key]
+                rows.append(
+                    {
+                        "spec": label,
+                        "group": group,
+                        "conv_gap": float(r["conv_Q1_minus_Q4"]),
+                        "conv_lo": float(r["conv_Q1_minus_Q4_lo"]),
+                        "conv_hi": float(r["conv_Q1_minus_Q4_hi"]),
+                        "ref_gap": float(r["ref_Q1_minus_Q4"]),
+                        "ref_lo": float(r["ref_Q1_minus_Q4_lo"]),
+                        "ref_hi": float(r["ref_Q1_minus_Q4_hi"]),
+                        "slope_p": _fmt_p(r["slope_diff_p"]),
+                    }
+                )
+            else:
+                rows.append(
+                    {
+                        "spec": label,
+                        "group": group,
+                        "conv_gap": np.nan,
+                        "conv_lo": np.nan,
+                        "conv_hi": np.nan,
+                        "ref_gap": np.nan,
+                        "ref_lo": np.nan,
+                        "ref_hi": np.nan,
+                        "slope_p": "",
+                    }
+                )
+        panels.append((chr(ord("A") + idx), title, pd.DataFrame(rows)))
+    return panels, "Primary: quartiles within calendar era"
+
+
+def _build_eicu_forest_panels(csv_path: str) -> Tuple[List[Tuple[str, str, pd.DataFrame]], str]:
+    """Build 2-panel (Glycemic, Pain) 11-row forest DataFrames incl. full-range APACHE tertiles."""
+    df = pd.read_csv(csv_path)
+    panels: List[Tuple[str, str, pd.DataFrame]] = []
+    for idx, (care_key, title) in enumerate(
+        [("glucose", "eICU-CRD: Glycemic monitoring"), ("pain", "eICU-CRD: Pain reassessment")]
+    ):
+        sub = df[df["care"] == care_key].copy()
+        lookup = {(str(r["spec"]), str(r["severity"])): r for _, r in sub.iterrows()}
+        rows: List[Dict[str, object]] = []
+        for spec_key, sev_key, label, group in EICU_SPEC_ORDER:
+            r = lookup.get((spec_key, sev_key))
+            if r is not None:
+                rows.append(
+                    {
+                        "spec": label,
+                        "group": group,
+                        "conv_gap": float(r["conv_Q1_minus_Q4"]),
+                        "conv_lo": float(r["conv_Q1_minus_Q4_lo"]),
+                        "conv_hi": float(r["conv_Q1_minus_Q4_hi"]),
+                        "ref_gap": float(r["ref_Q1_minus_Q4"]),
+                        "ref_lo": float(r["ref_Q1_minus_Q4_lo"]),
+                        "ref_hi": float(r["ref_Q1_minus_Q4_hi"]),
+                        "slope_p": _fmt_p(r["slope_diff_p"]),
+                    }
+                )
+            else:
+                rows.append(
+                    {
+                        "spec": label,
+                        "group": group,
+                        "conv_gap": np.nan,
+                        "conv_lo": np.nan,
+                        "conv_hi": np.nan,
+                        "ref_gap": np.nan,
+                        "ref_lo": np.nan,
+                        "ref_hi": np.nan,
+                        "slope_p": "",
+                    }
+                )
+        panels.append((chr(ord("A") + idx), title, pd.DataFrame(rows)))
+    return panels, "Primary: quartiles within hospital"
+
 
 def _load_spec_panels(
     csv_path: str,
     process_col: str = "process",
 ) -> Tuple[List[Tuple[str, str, pd.DataFrame]], str]:
-    """Load multi-specification forest CSV into panel tuples for plot_spec_forest."""
+    """Load multi-specification forest CSV (supports both scripts/ and results/revision_* schemas)."""
     df = pd.read_csv(csv_path)
+    if {"care", "ref_Q1_minus_Q4", "conv_Q1_minus_Q4"}.issubset(df.columns):
+        if "glucose" in set(df["care"].astype(str)):
+            return _build_eicu_forest_panels(csv_path)
+        return _build_mimic_forest_panels(csv_path)
+
     required = {"spec", "ref_gap", "ref_lo", "ref_hi", "conv_gap", "conv_lo", "conv_hi"}
     missing = required.difference(df.columns)
     if missing:
@@ -168,11 +305,38 @@ def _load_spec_panels(
         processes = ["Cohort"]
         df[process_col] = "Cohort"
 
+    all_specs = list(dict.fromkeys(df["spec"].astype(str).tolist()))
+    spec_group = dict(zip(df["spec"].astype(str), df["group"].astype(str)))
+
     panels: List[Tuple[str, str, pd.DataFrame]] = []
     for idx, proc in enumerate(processes):
         letter = chr(ord("A") + idx)
-        sub = df[df[process_col].astype(str) == proc].reset_index(drop=True)
-        panels.append((letter, proc, sub))
+        sub = df[df[process_col].astype(str) == proc].set_index("spec")
+        aligned_rows: List[Dict[str, object]] = []
+        for sp in all_specs:
+            if sp in sub.index:
+                r = sub.loc[sp]
+                if isinstance(r, pd.DataFrame):
+                    r = r.iloc[0]
+                row_d = {col: r[col] for col in df.columns if col != "spec"}
+                row_d["spec"] = sp
+                aligned_rows.append(row_d)
+            else:
+                aligned_rows.append(
+                    {
+                        process_col: proc,
+                        "spec": sp,
+                        "group": spec_group.get(sp, "Specification"),
+                        "conv_gap": np.nan,
+                        "conv_lo": np.nan,
+                        "conv_hi": np.nan,
+                        "ref_gap": np.nan,
+                        "ref_lo": np.nan,
+                        "ref_hi": np.nan,
+                        "slope_p": "",
+                    }
+                )
+        panels.append((letter, proc, pd.DataFrame(aligned_rows)))
 
     primary_matches = [s for s in panels[0][2]["spec"].astype(str) if "primary" in s.lower()]
     primary_label = primary_matches[0] if primary_matches else str(panels[0][2]["spec"].iloc[0])
@@ -214,6 +378,7 @@ def generate_all_figures(
                     out_dir=out_dir,
                     stem="fig2_mimic_specifications",
                     primary_label=primary_label,
+                    xlim=(-0.12, 0.25),
                     suptitle="MIMIC-IV: Q1-minus-Q4 AUROC gap across specifications",
                     formats=formats,
                 )
@@ -234,6 +399,20 @@ def generate_all_figures(
                     formats=formats,
                 )
             )
+            default_mimic_csv = REPO_ROOT / "results" / "revision_2026-12-09" / "robustness_summary.csv"
+            if default_mimic_csv.exists():
+                m_panels, m_primary = _build_mimic_forest_panels(str(default_mimic_csv))
+                saved.extend(
+                    plot_spec_forest(
+                        panels=m_panels,
+                        out_dir=out_dir,
+                        stem="fig2_mimic_forest",
+                        primary_label=m_primary,
+                        xlim=(-0.12, 0.25),
+                        suptitle="MIMIC-IV: Q1-minus-Q4 AUROC gap across all 15 specifications (low SOFA)",
+                        formats=formats,
+                    )
+                )
 
     if run_all or "fig3" in selected:
         if eicu_spec_csv:
@@ -244,6 +423,7 @@ def generate_all_figures(
                     out_dir=out_dir,
                     stem="fig3_eicu_specifications",
                     primary_label=primary_label,
+                    xlim=(-0.26, 0.20),
                     suptitle="eICU-CRD: Q1-minus-Q4 AUROC gap across specifications",
                     formats=formats,
                 )
@@ -264,6 +444,20 @@ def generate_all_figures(
                     formats=formats,
                 )
             )
+            default_eicu_csv = REPO_ROOT / "results" / "revision_2026-12-09" / "eicu_robustness_summary.csv"
+            if default_eicu_csv.exists():
+                e_panels, e_primary = _build_eicu_forest_panels(str(default_eicu_csv))
+                saved.extend(
+                    plot_spec_forest(
+                        panels=e_panels,
+                        out_dir=out_dir,
+                        stem="fig3_eicu_forest",
+                        primary_label=e_primary,
+                        xlim=(-0.26, 0.20),
+                        suptitle="eICU-CRD: Q1-minus-Q4 AUROC gap across specifications and full-range tertiles",
+                        formats=formats,
+                    )
+                )
 
     if run_all or "figs1" in selected:
         saved.extend(

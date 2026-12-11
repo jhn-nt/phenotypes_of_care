@@ -85,7 +85,7 @@ Mouthcare,High,"Insurance: Other, %",48.3,49.8,40.1,49.2,0.047
 Mouthcare,High,"Race: White, %",54.3,56.8,66.9,61.2,0.007
 Mouthcare,High,"Race: Black, %",11.0,7.9,9.1,9.5,0.597
 Mouthcare,High,"Race: Hispanic/Latino, %",5.7,4.7,3.5,4.1,0.580
-Mouthcare,High,"Race: Asian, %",1.6,2.8,2.2,3.5,0.464
+Mouthcare,High,"Race: Asian, %",<10,<10,<10,3.5,0.464
 Turning,Low,N,908,908,907,908,
 Turning,Low,"Care interval (h), median (IQR)",2.0 (1.9-2.0),2.2 (2.2-2.2),2.4 (2.3-2.4),2.8 (2.7-3.2),<0.001
 Turning,Low,"SOFA, median (IQR)",4.0 (2.0-5.0),4.0 (2.0-5.0),4.0 (2.0-5.0),4.0 (2.0-5.0),0.467
@@ -172,4 +172,4 @@ Turning,High,"Insurance: Other, %",47.7,47.2,45.4,48.3,0.891
 Turning,High,"Race: White, %",59.0,58.9,63.8,56.9,0.320
 Turning,High,"Race: Black, %",9.8,9.5,9.2,8.9,0.981
 Turning,High,"Race: Hispanic/Latino, %",6.4,3.4,3.1,4.6,0.143
-Turning,High,"Race: Asian, %",1.8,3.7,1.5,3.4,0.215
+Turning,High,"Race: Asian, %",<10,3.7,<10,3.4,0.215
