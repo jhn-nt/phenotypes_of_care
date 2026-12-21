@@ -20,7 +20,7 @@ Both databases are hosted on PhysioNet and require a PhysioNet account, CITI "Da
 
 ## MIMIC-IV v3.1
 
-**Source.** Beth Israel Deaconess Medical Center, admissions 2008-2019 linked by `stay_id` to MIMIC-IV v3.1 (`mimiciv_3_1_hosp`, `mimiciv_3_1_icu`, `mimiciv_3_1_derived`; 2020-2022 admissions excluded).
+**Source.** Beth Israel Deaconess Medical Center, all MIMIC-IV v3.1 admission-year groups (2008-2022: `2008 - 2010` through `2020 - 2022`), linked by `stay_id` (`mimiciv_3_1_hosp`, `mimiciv_3_1_icu`, `mimiciv_3_1_derived`). Note: the committed `results/revision_2026-12-*` outputs and the cohort counts below were produced with the earlier 2008-2019 window and have not yet been re-run on the full window.
 
 **Inclusion.** Adult ICU stays with invasive mechanical ventilation (`>=24 h` / first invasive ventilation episode), first-day weight in `(10, 250)` kg, and at least one documented event of the target care process. Keeping the first eligible ICU stay per patient (ordered by `intime`) yields the primary cohorts of **7,771** patients (mouthcare) and **7,943** patients (turning); pre-deduplication extracts contained 8,675 and 8,893 stays (~10.5% repeat stays).
 

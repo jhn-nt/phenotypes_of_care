@@ -301,7 +301,7 @@ def _make_synthetic_mimic_folder(folder: Path, seed: int = 42, n_patients: int =
         f"2014-01-{(i % 28) + 1:02d} 08:00:00" if i < n_patients else f"2016-06-{(i % 28) + 1:02d} 09:00:00"
         for i in range(n_total)
     ]
-    eras = rng.choice(["2008 - 2010", "2014 - 2016"], size=n_total)
+    eras = rng.choice(["2008 - 2010", "2014 - 2016", "2020 - 2022"], size=n_total)
     races = rng.choice(["WHITE", "BLACK/AFRICAN AMERICAN", "HISPANIC OR LATINO", "ASIAN"], size=n_total, p=[0.45, 0.25, 0.15, 0.15])
 
     latent = rng.normal(0.0, 1.0, size=n_total)

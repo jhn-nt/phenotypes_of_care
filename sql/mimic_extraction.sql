@@ -20,8 +20,10 @@
 --   * Section 2 below includes those 5 linkage columns directly so cohort.pkl works out of the box
 --     with both src/carepheno.py and scripts/run_mimic_analysis.py (no separate cohort_v2.pkl needed).
 --   * When running against MIMIC-IV v3.1, replace `mimiciv_hosp`/`mimiciv_icu`/`mimiciv_derived`
---     with `mimiciv_3_1_hosp`/`mimiciv_3_1_icu`/`mimiciv_3_1_derived` and keep the 2008-2019
---     anchor_year_group filter to match the manuscript cohort window.
+--     with `mimiciv_3_1_hosp`/`mimiciv_3_1_icu`/`mimiciv_3_1_derived`. The anchor_year_group
+--     filter now includes all MIMIC-IV v3.1 admission-year groups (2008-2022). The committed
+--     results/revision_2026-12-* outputs were produced with the earlier 2008-2019 window
+--     (anchor_year_group <> '2020 - 2022') and must be re-run to reflect the full window.
 --   * Applying the care-event rules below to MIMIC-IV v3.1 chartevents reproduces 97.5% (mouthcare)
 --     and 96.5% (turning) of the extracted day-level counts.
 --
@@ -87,7 +89,7 @@ LEFT JOIN `physionet-data.mimiciv_3_1_derived.first_day_height` height ON height
 LEFT JOIN `physionet-data.mimiciv_3_1_derived.first_day_weight` weight ON weight.stay_id = icu.stay_id
 INNER JOIN ({criteria}) inclusion_criteria ON inclusion_criteria.stay_id = icu.stay_id
 WHERE icu.admission_age >= 18
-    AND patients.anchor_year_group IN ('2008 - 2010', '2011 - 2013', '2014 - 2016', '2017 - 2019');
+    AND patients.anchor_year_group IN ('2008 - 2010', '2011 - 2013', '2014 - 2016', '2017 - 2019', '2020 - 2022');
 
 
 -- ---------------------------------------------------------------------------------------------
